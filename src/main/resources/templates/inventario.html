@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="es" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Inventario · n.n</title>
+  <link rel="stylesheet" th:href="@{/css/nn.css}">
+</head>
+<body>
+  <header th:replace="~{fragmentos :: cabecera}"></header>
+
+  <main>
+    <h1>Inventario</h1>
+
+    <form th:replace="~{fragmentos :: buscador('/inventario', ${q})}"></form>
+
+    <div class="alerta" th:if="${agotados > 0}">
+      ⛔ <span th:text="${agotados}">0</span> producto(s) agotado(s).
+      <a th:href="@{/agotados}">Ver agotados</a>
+    </div>
+    <div class="alerta" th:if="${bajos > 0}">
+      ⚠ <span th:text="${bajos}">0</span> producto(s) con stock bajo (incluye los agotados).
+    </div>
+
+    <p class="vacio" th:if="${#lists.isEmpty(productos)}"
+       th:text="${q != ''} ? 'No se encontró ningún producto con esa búsqueda.' : 'Aún no hay productos.'">Aún no hay productos.</p>
+
+    <section class="rejilla">
+      <article class="tarjeta" th:each="p : ${productos}"
+               th:classappend="${p.agotado} ? 'agotado' : (${p.stockBajo} ? 'bajo' : '')">
+        <img th:src="${p.imagenNombre != null} ? @{'/media/productos/' + ${p.imagenNombre}} : @{/img/sin-imagen.svg}"
+             alt="" loading="lazy">
+        <h2 th:text="${p.nombre}">Nombre</h2>
+        <p class="cantidad" th:text="${p.cantidadStock} + ' disponibles'">0 disponibles</p>
+        <span class="etiqueta agotado" th:if="${p.agotado}">Agotado</span>
+        <span class="etiqueta" th:if="${p.stockBajo and !p.agotado}">Stock bajo</span>
+      </article>
+    </section>
+  </main>
+</body>
+</html>

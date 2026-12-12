@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="es" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cierre de caja · n.n</title>
+  <link rel="stylesheet" th:href="@{/css/nn.css}">
+</head>
+<body>
+  <header th:replace="~{fragmentos :: cabecera}"></header>
+
+  <main class="reporte">
+
+    <div class="titulo-fila no-imprimir">
+      <h1>Cierre de caja</h1>
+      <div class="acciones">
+        <a class="enlace" th:href="@{/cierre/historial}">Historial</a>
+        <button type="button" class="boton-suave" data-imprimir>Imprimir</button>
+      </div>
+    </div>
+
+    <div class="solo-imprimir">
+      <h1>n.n · Reporte de cierre de caja</h1>
+    </div>
+
+    <p class="fecha-reporte">
+      Día: <strong th:text="${#temporals.format(fecha, 'dd/MM/yyyy')}">01/01/2026</strong>
+      <span class="etiqueta" th:if="${cierre == null}">Caja abierta</span>
+      <span class="etiqueta cerrada" th:if="${cierre != null}">Caja cerrada</span>
+    </p>
+
+    <!-- Elegir otro día (por si olvidaste cerrar uno) -->
+    <form class="buscador no-imprimir" th:if="${cierre == null}" th:action="@{/cierre}" method="get">
+      <input type="date" name="fecha" th:value="${fecha}" aria-label="Fecha del reporte">
+      <button type="submit" class="boton-suave">Ver otro día</button>
+    </form>
+
+    <p class="mensaje ok" th:if="${ok}" th:text="${ok}"></p>
+
+    <!-- Resumen -->
+    <section class="kpis">
+      <div class="kpi"><span>Ventas realizadas</span><strong th:text="${reporte.transacciones}">0</strong></div>
+      <div class="kpi"><span>Unidades vendidas</span><strong th:text="${reporte.unidades}">0</strong></div>
+      <div class="kpi"><span>Total vendido</span>
+        <strong th:text="'$ ' + ${#numbers.formatDecimal(reporte.totalVentas, 1, 'POINT', 0, 'COMMA')}">$ 0</strong></div>
+      <div class="kpi"><span>Costo de lo vendido</span>
+        <strong th:text="'$ ' + ${#numbers.formatDecimal(reporte.totalCosto, 1, 'POINT', 0, 'COMMA')}">$ 0</strong></div>
+      <div class="kpi ganancia"><span>Ganancia</span>
+        <strong th:classappend="${reporte.ganancia.signum() < 0} ? 'negativo'"
+                th:text="'$ ' + ${#numbers.formatDecimal(reporte.ganancia, 1, 'POINT', 0, 'COMMA')}">$ 0</strong></div>
+      <div class="kpi"><span>Margen</span>
+        <strong th:text="${#numbers.formatDecimal(reporte.margenPorcentaje, 1, 1)} + ' %'">0 %</strong></div>
+      <div class="kpi"><span>Venta promedio</span>
+        <strong th:text="'$ ' + ${#numbers.formatDecimal(reporte.ticketPromedio, 1, 'POINT', 0, 'COMMA')}">$ 0</strong></div>
+    </section>
+
+    <!-- Productos vendidos -->
+    <h2>Lo que se vendió</h2>
+    <p class="vacio" th:if="${#lists.isEmpty(reporte.productos)}">No hubo ventas este día.</p>
+    <div class="tabla-scroll" th:unless="${#lists.isEmpty(reporte.productos)}">
+      <table class="tabla">
+        <thead>
+          <tr>
+            <th>Producto</th>
+            <th class="num">Unidades</th>
+            <th class="num">Vendido</th>
+            <th class="num">Costo</th>
+            <th class="num">Ganancia</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr th:each="f : ${reporte.productos}">
+            <td th:text="${f.nombre}">Producto</td>
+            <td class="num" th:text="${f.unidades}">0</td>
+            <td class="num" th:text="'$ ' + ${#numbers.formatDecimal(f.ingresos, 1, 'POINT', 0, 'COMMA')}">$ 0</td>
+            <td class="num" th:text="'$ ' + ${#numbers.formatDecimal(f.costo, 1, 'POINT', 0, 'COMMA')}">$ 0</td>
+            <td class="num" th:classappend="${f.ganancia.signum() < 0} ? 'negativo'"
+                th:text="'$ ' + ${#numbers.formatDecimal(f.ganancia, 1, 'POINT', 0, 'COMMA')}">$ 0</td>
+          </tr>
+        </tbody>
+        <tfoot>
+          <tr>
+            <td>Total</td>
+            <td class="num" th:text="${reporte.unidades}">0</td>
+            <td class="num" th:text="'$ ' + ${#numbers.formatDecimal(reporte.totalVentas, 1, 'POINT', 0, 'COMMA')}">$ 0</td>
+            <td class="num" th:text="'$ ' + ${#numbers.formatDecimal(reporte.totalCosto, 1, 'POINT', 0, 'COMMA')}">$ 0</td>
+            <td class="num" th:text="'$ ' + ${#numbers.formatDecimal(reporte.ganancia, 1, 'POINT', 0, 'COMMA')}">$ 0</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+
+    <!-- Detalle de ventas -->
+    <h2>Ventas del día</h2>
+    <p class="vacio" th:if="${#lists.isEmpty(reporte.ventas)}">Sin ventas.</p>
+    <div class="tabla-scroll" th:unless="${#lists.isEmpty(reporte.ventas)}">
+      <table class="tabla">
+        <thead>
+          <tr>
+            <th>Hora</th>
+            <th>Cajero</th>
+            <th class="num">Total</th>
+            <th class="num">Pagó con</th>
+            <th class="num">Vueltas</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr th:each="v : ${reporte.ventas}">
+            <td th:text="${#temporals.format(v.fechaHora, 'HH:mm')}">00:00</td>
+            <td th:text="${v.cajero}">Cajero</td>
+            <td class="num" th:text="'$ ' + ${#numbers.formatDecimal(v.total, 1, 'POINT', 0, 'COMMA')}">$ 0</td>
+            <td class="num" th:text="'$ ' + ${#numbers.formatDecimal(v.montoPagado, 1, 'POINT', 0, 'COMMA')}">$ 0</td>
+            <td class="num" th:text="'$ ' + ${#numbers.formatDecimal(v.vueltas, 1, 'POINT', 0, 'COMMA')}">$ 0</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Cerrar la caja (si todavía está abierta) -->
+    <section class="caja-cierre no-imprimir" th:if="${cierre == null}">
+      <h2>Cerrar la caja de este día</h2>
+      <form th:action="@{/cierre/cerrar}" th:object="${form}" method="post"
+            onsubmit="return confirm('¿Cerrar la caja de este día? Después no se podrán registrar más ventas.');">
+
+        <p class="mensaje error" th:each="e : ${#fields.globalErrors()}" th:text="${e}"></p>
+        <input type="hidden" th:field="*{fecha}">
+        <p class="error-campo" th:if="${#fields.hasErrors('fecha')}" th:errors="*{fecha}"></p>
+
+        <p class="suave">
+          Debería haber en caja por las ventas de este día:
+          <strong th:text="'$ ' + ${#numbers.formatDecimal(reporte.totalVentas, 1, 'POINT', 0, 'COMMA')}">$ 0</strong>
+          <br><small>Cuenta solo el dinero de las ventas, sin la base con la que abriste.</small>
+        </p>
+
+        <label for="efectivoContado">Efectivo que contaste en caja</label>
+        <input id="efectivoContado" type="number" step="0.01" min="0" th:field="*{efectivoContado}" required>
+        <p class="error-campo" th:if="${#fields.hasErrors('efectivoContado')}" th:errors="*{efectivoContado}"></p>
+
+        <label for="observaciones">Observaciones (opcional)</label>
+        <textarea id="observaciones" th:field="*{observaciones}" rows="2" maxlength="500"></textarea>
+        <p class="error-campo" th:if="${#fields.hasErrors('observaciones')}" th:errors="*{observaciones}"></p>
+
+        <div class="botones">
+          <button type="submit">Cerrar caja</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Resultado del cierre (si ya está cerrada) -->
+    <section class="caja-cierre" th:if="${cierre != null}">
+      <h2>Resultado del cierre</h2>
+      <table class="tabla tabla-cierre">
+        <tr><th>Debía haber (ventas)</th>
+            <td class="num" th:text="'$ ' + ${#numbers.formatDecimal(cierre.totalVentas, 1, 'POINT', 0, 'COMMA')}">$ 0</td></tr>
+        <tr><th>Efectivo contado</th>
+            <td class="num" th:text="'$ ' + ${#numbers.formatDecimal(cierre.efectivoContado, 1, 'POINT', 0, 'COMMA')}">$ 0</td></tr>
+        <tr><th>Diferencia</th>
+            <td class="num"
+                th:classappend="${cierre.diferencia.signum() < 0} ? 'negativo' : (${cierre.diferencia.signum() > 0} ? 'aviso-dif' : 'positivo')"
+                th:text="'$ ' + ${#numbers.formatDecimal(cierre.diferencia, 1, 'POINT', 0, 'COMMA')}
+                         + (${cierre.diferencia.signum() < 0} ? ' (faltante)' : (${cierre.diferencia.signum() > 0} ? ' (sobrante)' : ' (cuadra)'))">$ 0</td></tr>
+        <tr><th>Cerrado por</th><td class="num" th:text="${cierre.usuario.nombreCompleto}">Admin</td></tr>
+        <tr><th>Hora del cierre</th>
+            <td class="num" th:text="${#temporals.format(cierre.cerradoEn, 'dd/MM/yyyy HH:mm')}">01/01/2026 00:00</td></tr>
+        <tr th:if="${cierre.observaciones != null}"><th>Observaciones</th>
+            <td th:text="${cierre.observaciones}">-</td></tr>
+      </table>
+    </section>
+  </main>
+
+  <script th:src="@{/js/imprimir.js}"></script>
+</body>
+</html>

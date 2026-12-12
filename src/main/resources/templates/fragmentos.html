@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="es" xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<body>
+
+<header class="barra" th:fragment="cabecera">
+  <div class="marca-grupo">
+    <img th:src="@{/logo.svg}" alt="Logo" class="logo">
+    <span class="marca">n.n</span>
+  </div>
+  <nav class="menu">
+    <a th:href="@{/venta}">Vender</a>
+    <a th:href="@{/inventario}">Inventario</a>
+    <a th:href="@{/agotados}">Agotados</a>
+    <a th:href="@{/productos}">Productos</a>
+    <a th:href="@{/cierre}" sec:authorize="hasRole('ADMIN')">Cierre de caja</a>
+    <form th:action="@{/logout}" method="post" class="salir">
+      <button type="submit" class="boton-suave">Salir</button>
+    </form>
+  </nav>
+</header>
+
+<!-- Buscador reutilizable: por nombre o por código de barras (el lector USB también funciona aquí) -->
+<form class="buscador" th:fragment="buscador(accion, q)" th:action="@{${accion}}" method="get">
+  <input type="search" name="q" th:value="${q}" maxlength="100" autocomplete="off"
+         placeholder="Buscar por nombre o código de barras" aria-label="Buscar">
+  <button type="submit">Buscar</button>
+  <a class="enlace" th:if="${q != ''}" th:href="@{${accion}}">Limpiar</a>
+</form>
+
+</body>
+</html>

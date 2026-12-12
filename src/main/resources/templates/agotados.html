@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="es" xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agotados · n.n</title>
+  <link rel="stylesheet" th:href="@{/css/nn.css}">
+</head>
+<body>
+  <header th:replace="~{fragmentos :: cabecera}"></header>
+
+  <main>
+    <div class="titulo-fila">
+      <h1>Productos agotados</h1>
+      <span class="etiqueta agotado" th:text="${totalAgotados} + ' en total'">0 en total</span>
+    </div>
+
+    <form th:replace="~{fragmentos :: buscador('/agotados', ${q})}"></form>
+
+    <p class="vacio" th:if="${#lists.isEmpty(productos)}"
+       th:text="${q != ''} ? 'Ningún producto agotado coincide con la búsqueda.' : '🎉 No hay productos agotados.'">No hay productos agotados.</p>
+
+    <section class="rejilla">
+      <article class="tarjeta agotado" th:each="p : ${productos}">
+        <img th:src="${p.imagenNombre != null} ? @{'/media/productos/' + ${p.imagenNombre}} : @{/img/sin-imagen.svg}"
+             alt="" loading="lazy">
+        <h2 th:text="${p.nombre}">Nombre</h2>
+        <p class="cantidad"><code th:text="${p.codigoBarras}">0000000000000</code></p>
+        <span class="etiqueta agotado">Agotado</span>
+        <p sec:authorize="hasRole('ADMIN')">
+          <a class="enlace" th:href="@{/productos/editar/{id}(id=${p.id})}">Reponer stock</a>
+        </p>
+      </article>
+    </section>
+  </main>
+</body>
+</html>

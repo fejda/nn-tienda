@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="es" xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Productos · n.n</title>
+  <link rel="stylesheet" th:href="@{/css/nn.css}">
+</head>
+<body>
+  <header th:replace="~{fragmentos :: cabecera}"></header>
+
+  <main>
+    <div class="titulo-fila">
+      <h1>Productos</h1>
+      <a class="boton" th:href="@{/productos/nuevo}" sec:authorize="hasRole('ADMIN')">+ Nuevo producto</a>
+    </div>
+
+    <form th:replace="~{fragmentos :: buscador('/productos', ${q})}"></form>
+
+    <p class="mensaje ok" th:if="${ok}" th:text="${ok}"></p>
+    <p class="vacio" th:if="${#lists.isEmpty(productos)}"
+       th:text="${q != ''} ? 'No se encontró ningún producto con esa búsqueda.' : 'Aún no hay productos.'">Aún no hay productos.</p>
+
+    <div class="tabla-scroll" th:unless="${#lists.isEmpty(productos)}">
+      <table class="tabla">
+        <thead>
+          <tr>
+            <th>Producto</th>
+            <th>Precio</th>
+            <th>Stock</th>
+            <th>Código de barras</th>
+            <th sec:authorize="hasRole('ADMIN')"></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr th:each="p : ${productos}">
+            <td>
+              <strong th:text="${p.nombre}">Nombre</strong><br>
+              <small class="suave" th:text="${p.paraQueSirve}"></small>
+            </td>
+            <td th:text="'$ ' + ${#numbers.formatDecimal(p.precioVenta, 1, 'POINT', 0, 'COMMA')}">$ 0</td>
+            <td>
+              <span th:text="${p.cantidadStock}">0</span>
+              <span class="etiqueta agotado" th:if="${p.agotado}">Agotado</span>
+              <span class="etiqueta" th:if="${p.stockBajo and !p.agotado}">Bajo</span>
+            </td>
+            <td><code th:text="${p.codigoBarras}">0000000000000</code></td>
+            <td class="acciones" sec:authorize="hasRole('ADMIN')">
+              <a class="enlace" th:href="@{/productos/editar/{id}(id=${p.id})}">Editar</a>
+              <form th:action="@{/productos/{id}/desactivar(id=${p.id})}" method="post"
+                    onsubmit="return confirm('¿Desactivar este producto?');">
+                <button type="submit" class="boton-suave">Desactivar</button>
+              </form>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </main>
+</body>
+</html>

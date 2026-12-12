@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="es" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ingresar · n.n</title>
+  <link rel="stylesheet" th:href="@{/css/nn.css}">
+</head>
+<body class="centrado">
+  <main class="caja-login">
+    <img th:src="@{/logo.svg}" alt="Logo" class="logo grande">
+    <h1 class="marca">n.n</h1>
+
+    <p class="mensaje error" th:if="${param.error}">
+      Usuario o clave incorrectos, o la cuenta está bloqueada temporalmente.
+    </p>
+    <p class="mensaje ok" th:if="${param.salio}">Sesión cerrada.</p>
+
+    <form th:action="@{/login}" method="post">
+      <label for="username">Usuario</label>
+      <input id="username" name="username" type="text" autocomplete="username" required autofocus>
+
+      <label for="password">Clave</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required>
+
+      <button type="submit">Ingresar</button>
+    </form>
+  </main>
+</body>
+</html>

@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="es" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="_csrf" th:content="${_csrf.token}">
+  <meta name="_csrf_header" th:content="${_csrf.headerName}">
+  <title>Vender · n.n</title>
+  <link rel="stylesheet" th:href="@{/css/nn.css}">
+</head>
+<body>
+  <header th:replace="~{fragmentos :: cabecera}"></header>
+
+  <main class="venta">
+
+    <!-- Columna 1: escaneo -->
+    <section class="col-escaneo">
+      <h1>Vender</h1>
+
+      <div class="entrada-codigo">
+        <input id="codigo" type="text" autocomplete="off" maxlength="64" autofocus
+               placeholder="Escanea o escribe el código de barras">
+        <button id="btnBuscar" type="button">Buscar</button>
+      </div>
+      <p class="ayuda suave">Con lector USB solo escanea. También puedes escribir el código y presionar Enter, o usar la cámara.</p>
+
+      <div class="opciones">
+        <button id="btnCamara" type="button" class="boton-suave">Usar cámara</button>
+        <label class="check"><input id="autoAgregar" type="checkbox"> Agregar directo al escanear</label>
+      </div>
+
+      <div id="lector" class="lector" hidden></div>
+      <p id="aviso" class="mensaje" hidden></p>
+
+      <article id="ficha" class="ficha" hidden>
+        <img id="fichaImg" alt="">
+        <div class="ficha-datos">
+          <h2 id="fichaNombre"></h2>
+          <p class="precio" id="fichaPrecio"></p>
+          <p id="fichaSirve"></p>
+          <p class="suave" id="fichaCarac"></p>
+          <p class="suave" id="fichaStock"></p>
+          <div class="botones">
+            <button id="btnAgregar" type="button">Agregar a la venta</button>
+            <button id="btnCerrarFicha" type="button" class="boton-suave">Solo ver / cerrar</button>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <!-- Columna 2: venta actual -->
+    <section class="panel-carrito">
+      <h2>Venta actual</h2>
+      <p id="carritoVacio" class="vacio">Aún no hay productos.</p>
+      <ul id="lista" class="lista-venta"></ul>
+
+      <div class="totales">
+        <div class="fila-total"><span>Total</span><strong id="total">$ 0</strong></div>
+
+        <label for="pagado">El cliente paga con</label>
+        <div class="entrada-codigo">
+          <input id="pagado" type="number" min="0" step="any" inputmode="decimal" placeholder="0">
+          <button id="btnExacto" type="button" class="boton-suave">Exacto</button>
+        </div>
+
+        <div class="fila-total vueltas"><span id="etiquetaVueltas">Vueltas</span><strong id="vueltas">$ 0</strong></div>
+
+        <button id="btnCobrar" type="button" disabled>Cobrar</button>
+        <button id="btnVaciar" type="button" class="boton-suave">Vaciar venta</button>
+      </div>
+
+      <div id="resultado" class="resultado" hidden>
+        <h3>Venta registrada</h3>
+        <p>Total: <strong id="resTotal"></strong></p>
+        <p>Recibido: <strong id="resPagado"></strong></p>
+        <p class="grande">Vueltas: <strong id="resVueltas"></strong></p>
+        <button id="btnNueva" type="button">Nueva venta</button>
+      </div>
+    </section>
+  </main>
+
+  <script th:src="@{/js/html5-qrcode.min.js}"></script>
+  <script th:src="@{/js/lector.js}"></script>
+  <script th:src="@{/js/venta.js}"></script>
+</body>
+</html>

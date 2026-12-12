@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="es" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Historial de cierres · n.n</title>
+  <link rel="stylesheet" th:href="@{/css/nn.css}">
+</head>
+<body>
+  <header th:replace="~{fragmentos :: cabecera}"></header>
+
+  <main>
+    <div class="titulo-fila">
+      <h1>Historial de cierres</h1>
+      <a class="boton" th:href="@{/cierre}">Cierre de hoy</a>
+    </div>
+
+    <p class="vacio" th:if="${#lists.isEmpty(cierres)}">Aún no hay cierres de caja.</p>
+
+    <div class="tabla-scroll" th:unless="${#lists.isEmpty(cierres)}">
+      <table class="tabla">
+        <thead>
+          <tr>
+            <th>Fecha</th>
+            <th class="num">Ventas</th>
+            <th class="num">Total vendido</th>
+            <th class="num">Ganancia</th>
+            <th class="num">Diferencia</th>
+            <th>Cerró</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr th:each="c : ${cierres}">
+            <td th:text="${#temporals.format(c.fecha, 'dd/MM/yyyy')}">01/01/2026</td>
+            <td class="num" th:text="${c.numTransacciones}">0</td>
+            <td class="num" th:text="'$ ' + ${#numbers.formatDecimal(c.totalVentas, 1, 'POINT', 0, 'COMMA')}">$ 0</td>
+            <td class="num" th:text="'$ ' + ${#numbers.formatDecimal(c.ganancia, 1, 'POINT', 0, 'COMMA')}">$ 0</td>
+            <td class="num"
+                th:classappend="${c.diferencia != null and c.diferencia.signum() < 0} ? 'negativo'"
+                th:text="${c.diferencia != null} ? '$ ' + ${#numbers.formatDecimal(c.diferencia, 1, 'POINT', 0, 'COMMA')} : '-'">-</td>
+            <td th:text="${c.usuario.nombreCompleto}">Admin</td>
+            <td><a class="enlace" th:href="@{/cierre/{id}(id=${c.id})}">Ver reporte</a></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </main>
+</body>
+</html>

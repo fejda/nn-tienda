@@ -1,0 +1,278 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import Link from 'next/link';
+import { buscarParaVenta, registrarVenta } from './acciones';
+import type { LineaCarrito, MetodoPago, ProductoVenta } from './tipos';
+import { multiplicar, pesos, plural, stockLegible } from '@/lib/numeros';
+import { EscanerCodigo } from '@/components/EscanerCodigo';
+
+type Linea = LineaCarrito & { producto: ProductoVenta; texto: string };
+
+/** "2" -> 2000, "0,5" -> 500 (milésimas). NaN si no es válido. */
+function leerCantidad(t: string): number {
+  const n = Number(t.replace(',', '.'));
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 1000) : NaN;
+}
+
+/** "20.000" o "20000" -> centavos */
+function leerPesos(t: string): number {
+  const limpio = t.replace(/[\s$.]/g, '').replace(',', '.');
+  const n = Number(limpio);
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : NaN;
+}
+
+function precioDe(l: { producto: ProductoVenta; presentacion: 'UNIDAD' | 'CAJA' }): number {
+  return (l.presentacion === 'CAJA' ? l.producto.precioCaja : l.producto.precioUnidad) ?? 0;
+}
+
+export function PantallaVenta() {
+  const [texto, setTexto] = useState('');
+  const [resultados, setResultados] = useState<ProductoVenta[]>([]);
+  const [buscando, setBuscando] = useState(false);
+  const [carrito, setCarrito] = useState<Linea[]>([]);
+  const [metodo, setMetodo] = useState<MetodoPago>('EFECTIVO');
+  const [recibido, setRecibido] = useState('');
+  const [cliente, setCliente] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [camara, setCamara] = useState(false);
+  const [hecha, setHecha] = useState<{ ventaId: number; total: number; vueltas: number } | null>(null);
+  const [guardando, iniciar] = useTransition();
+  const buscador = useRef<HTMLInputElement>(null);
+  const ultimaBusqueda = useRef(0);
+
+  const agregar = useCallback((p: ProductoVenta, presentacion: 'UNIDAD' | 'CAJA') => {
+    setCarrito((c) => {
+      const i = c.findIndex((l) => l.productoId === p.id && l.presentacion === presentacion);
+      if (i >= 0) {
+        const copia = [...c];
+        const cantidad = copia[i].cantidad + 1000;
+        copia[i] = { ...copia[i], cantidad, texto: String(cantidad / 1000) };
+        return copia;
+      }
+      return [...c, { productoId: p.id, presentacion, cantidad: 1000, texto: '1', producto: p }];
+    });
+    setTexto('');
+    setResultados([]);
+    setError(null);
+    buscador.current?.focus();
+  }, []);
+
+  const buscar = useCallback(async (t: string, alEnter = false) => {
+    const n = ++ultimaBusqueda.current;
+    if (!t.trim()) { setResultados([]); return; }
+    setBuscando(true);
+    try {
+      const r = await buscarParaVenta(t);
+      if (n !== ultimaBusqueda.current) return; // llegó una búsqueda más nueva
+      // Lector de códigos (o Enter) con un único resultado: se agrega directo
+      if (alEnter && r.length === 1) {
+        const p = r[0];
+        agregar(p, p.coincideCaja || !p.vendePorUnidad ? 'CAJA' : 'UNIDAD');
+        return;
+      }
+      setResultados(r);
+    } finally {
+      if (n === ultimaBusqueda.current) setBuscando(false);
+    }
+  }, [agregar]);
+
+  // Busca mientras se escribe, con una pequeña pausa para no consultar en cada tecla
+  useEffect(() => {
+    const t = setTimeout(() => { if (texto.trim().length >= 2) buscar(texto); }, 250);
+    return () => clearTimeout(t);
+  }, [texto, buscar]);
+
+  const total = useMemo(
+    () => carrito.reduce((s, l) => s + (Number.isNaN(l.cantidad) ? 0 : multiplicar(precioDe(l), l.cantidad)), 0),
+    [carrito],
+  );
+  const pagado = metodo === 'EFECTIVO' ? leerPesos(recibido) : total;
+  const vueltas = Number.isNaN(pagado) ? NaN : pagado - total;
+  const cantidadesValidas = carrito.every((l) => !Number.isNaN(l.cantidad));
+  const listo = carrito.length > 0 && cantidadesValidas && !Number.isNaN(vueltas) && vueltas >= 0;
+
+  function cambiarCantidad(i: number, t: string) {
+    setCarrito((c) => c.map((l, j) => (j === i ? { ...l, texto: t, cantidad: leerCantidad(t) } : l)));
+  }
+  function sumar(i: number, delta: number) {
+    setCarrito((c) => c.map((l, j) => {
+      if (j !== i) return l;
+      const cantidad = Math.max(1000, (Number.isNaN(l.cantidad) ? 1000 : l.cantidad) + delta * 1000);
+      return { ...l, cantidad, texto: String(cantidad / 1000).replace('.', ',') };
+    }));
+  }
+  function quitar(i: number) { setCarrito((c) => c.filter((_, j) => j !== i)); }
+
+  function cobrar() {
+    setError(null);
+    iniciar(async () => {
+      const r = await registrarVenta({
+        lineas: carrito.map(({ productoId, presentacion, cantidad }) => ({ productoId, presentacion, cantidad })),
+        metodoPago: metodo,
+        montoPagado: metodo === 'EFECTIVO' ? pagado : total,
+        cliente,
+      });
+      if (r.ok) {
+        setHecha({ ventaId: r.ventaId, total: r.total, vueltas: r.vueltas });
+        setCarrito([]); setRecibido(''); setCliente(''); setMetodo('EFECTIVO');
+      } else {
+        setError(r.error);
+      }
+    });
+  }
+
+  if (hecha) {
+    return (
+      <div className="panel contenido-angosto" style={{ margin: '0 auto', textAlign: 'center' }}>
+        <h1>Venta registrada</h1>
+        <p className="total-grande" style={{ justifyContent: 'center', gap: '.5rem' }}>Total {pesos(hecha.total)}</p>
+        {hecha.vueltas > 0 && <p className="vueltas" style={{ justifyContent: 'center' }}>Vueltas: <strong>{pesos(hecha.vueltas)}</strong></p>}
+        <div className="acciones-form" style={{ justifyContent: 'center' }}>
+          <button type="button" className="grande" onClick={() => { setHecha(null); setTimeout(() => buscador.current?.focus(), 0); }}>
+            Nueva venta
+          </button>
+          <Link className="boton secundario" href={`/cuentas/${hecha.ventaId}`}>Ver / imprimir cuenta</Link>
+          <a className="boton secundario" href={`/cuentas/${hecha.ventaId}/pdf`} target="_blank" rel="noopener">Descargar PDF</a>
+        </div>
+      </div>
+    );
+  }
+
+  const opcionesPago = [5_000, 10_000, 20_000, 50_000, 100_000].map((v) => v * 100).filter((v) => v >= total);
+
+  return (
+    <div className="venta">
+      <section className="panel">
+        <h1>Vender</h1>
+        <div className="fila">
+          <input
+            ref={buscador}
+            autoFocus
+            value={texto}
+            onChange={(e) => setTexto(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); buscar(texto, true); } }}
+            placeholder="Nombre o código de barras"
+            aria-label="Buscar producto"
+            enterKeyHint="search"
+            autoComplete="off"
+            style={{ flex: 1 }}
+          />
+          <button type="button" className="secundario" onClick={() => setCamara((v) => !v)}>
+            {camara ? 'Cerrar cámara' : 'Cámara'}
+          </button>
+        </div>
+        {camara && (
+          <EscanerCodigo
+            alLeer={(c) => { setCamara(false); setTexto(c); buscar(c, true); }}
+            alCerrar={() => setCamara(false)}
+          />
+        )}
+
+        <div className="resultados" aria-live="polite">
+          {buscando && resultados.length === 0 && <p className="suave">Buscando…</p>}
+          {!buscando && texto.trim().length >= 2 && resultados.length === 0 && (
+            <p className="suave">No se encontró ningún producto disponible con «{texto}».</p>
+          )}
+          {resultados.map((p) => (
+            <div key={p.id} className="resultado">
+              <div>
+                <div className="nombre">{p.nombre}</div>
+                <div className="pequeno suave">Hay {stockLegible(p.stock, p.unidadMedida, p.unidadesPorCaja, p.nombreEmpaque)}</div>
+              </div>
+              <div className="fila">
+                {p.vendePorUnidad && p.precioUnidad !== null && (
+                  <button type="button" className="chico" onClick={() => agregar(p, 'UNIDAD')}>
+                    {p.unidadMedida === 'UND' ? 'Unidad' : p.unidadMedida.toLowerCase()} {pesos(p.precioUnidad)}
+                  </button>
+                )}
+                {p.unidadesPorCaja && p.precioCaja !== null && p.stock >= p.unidadesPorCaja * 1000 && (
+                  <button type="button" className="chico secundario" onClick={() => agregar(p, 'CAJA')}>
+                    {p.nombreEmpaque} x{p.unidadesPorCaja} {pesos(p.precioCaja)}
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="panel carrito" aria-label="Cuenta actual">
+        <h2>Cuenta</h2>
+        {carrito.length === 0 && <p className="vacio">Busca o escanea un producto para empezar.</p>}
+        {carrito.map((l, i) => {
+          const granel = l.producto.unidadMedida !== 'UND' && l.presentacion === 'UNIDAD';
+          const nombrePres = l.presentacion === 'CAJA'
+            ? `${l.producto.nombreEmpaque} x${l.producto.unidadesPorCaja}`
+            : granel ? l.producto.unidadMedida.toLowerCase() : 'und';
+          return (
+            <div key={`${l.productoId}-${l.presentacion}`} className="linea">
+              <div>
+                <strong>{l.producto.nombre}</strong>
+                <div className="pequeno suave">{pesos(precioDe(l))} / {nombrePres}</div>
+              </div>
+              <div className="num">{Number.isNaN(l.cantidad) ? '—' : pesos(multiplicar(precioDe(l), l.cantidad))}</div>
+              <div className="controles">
+                {!granel && <button type="button" className="secundario chico" aria-label="Uno menos" onClick={() => sumar(i, -1)}>−</button>}
+                <input
+                  value={l.texto}
+                  onChange={(e) => cambiarCantidad(i, e.target.value)}
+                  inputMode={granel ? 'decimal' : 'numeric'}
+                  aria-label={`Cantidad de ${l.producto.nombre}`}
+                  aria-invalid={Number.isNaN(l.cantidad)}
+                />
+                {!granel && <button type="button" className="secundario chico" aria-label="Uno más" onClick={() => sumar(i, 1)}>+</button>}
+                <span className="pequeno suave">{l.presentacion === 'CAJA' ? plural(l.producto.nombreEmpaque) : nombrePres}</span>
+              </div>
+              <div><button type="button" className="secundario chico" onClick={() => quitar(i)}>Quitar</button></div>
+            </div>
+          );
+        })}
+
+        <div className="total-grande"><span>Total</span><span>{pesos(total)}</span></div>
+
+        {carrito.length > 0 && (
+          <>
+            <label htmlFor="metodo">Forma de pago</label>
+            <select id="metodo" value={metodo} onChange={(e) => setMetodo(e.target.value as MetodoPago)}>
+              <option value="EFECTIVO">Efectivo</option>
+              <option value="TRANSFERENCIA">Transferencia (Nequi, Daviplata…)</option>
+              <option value="TARJETA">Tarjeta</option>
+            </select>
+
+            {metodo === 'EFECTIVO' && (
+              <>
+                <label htmlFor="recibido">Recibido</label>
+                <input id="recibido" inputMode="numeric" value={recibido} onChange={(e) => setRecibido(e.target.value)} placeholder="Ej.: 20000" />
+                <div className="pagos-rapidos">
+                  <button type="button" className="secundario chico" onClick={() => setRecibido(String(total / 100))}>Exacto</button>
+                  {opcionesPago.slice(0, 4).map((v) => (
+                    <button key={v} type="button" className="secundario chico" onClick={() => setRecibido(String(v / 100))}>{pesos(v)}</button>
+                  ))}
+                </div>
+                {!Number.isNaN(vueltas) && recibido !== '' && (
+                  <div className="vueltas">
+                    <span>{vueltas >= 0 ? 'Vueltas' : 'Falta'}</span>
+                    <strong>{pesos(Math.abs(vueltas))}</strong>
+                  </div>
+                )}
+              </>
+            )}
+
+            <label htmlFor="cliente">Cliente (opcional, sale en la cuenta)</label>
+            <input id="cliente" value={cliente} onChange={(e) => setCliente(e.target.value)} maxLength={120} />
+
+            {error && <p className="mensaje error" role="alert" style={{ marginTop: '1rem' }}>{error}</p>}
+            {!cantidadesValidas && <p className="error-campo">Revisa las cantidades.</p>}
+            <div className="acciones-form">
+              <button type="button" className="grande" disabled={!listo || guardando} onClick={cobrar}>
+                {guardando ? 'Guardando…' : `Cobrar ${pesos(total)}`}
+              </button>
+              <button type="button" className="secundario" onClick={() => { setCarrito([]); setError(null); }}>Cancelar venta</button>
+            </div>
+          </>
+        )}
+      </section>
+    </div>
+  );
+}

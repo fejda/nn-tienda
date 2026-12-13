@@ -1,0 +1,27 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { requerirUsuario } from '@/lib/auth';
+import { cerrarSesion } from '@/app/login/acciones';
+
+export const metadata: Metadata = { title: 'Más' };
+
+/** En el celular el menú de abajo tiene pocos botones; el resto está aquí. */
+export default async function Mas() {
+  const yo = await requerirUsuario();
+  const admin = yo.rol === 'ADMIN';
+  return (
+    <div className="contenido-angosto">
+      <h1>Más opciones</h1>
+      <nav className="lista-enlaces">
+        {admin && <Link href="/cierre">Cierre de caja</Link>}
+        {admin && <Link href="/productos/nuevo">Nuevo producto</Link>}
+        {admin && <Link href="/usuarios">Usuarios</Link>}
+        {admin && <Link href="/ajustes">Datos de la tienda</Link>}
+        <Link href="/mi-cuenta">Mi cuenta y contraseña</Link>
+      </nav>
+      <form action={cerrarSesion} style={{ marginTop: '1.5rem' }}>
+        <button type="submit" className="secundario grande">Cerrar sesión</button>
+      </form>
+    </div>
+  );
+}

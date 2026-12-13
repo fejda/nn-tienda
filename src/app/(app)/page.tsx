@@ -1,0 +1,68 @@
+import Link from 'next/link';
+import { requerirUsuario } from '@/lib/auth';
+import { cierreDe } from '@/lib/cierres';
+import { hora, hoyTienda } from '@/lib/fechas';
+import { pesos, stockLegible } from '@/lib/numeros';
+import { buscarProductos, contarAlertas } from '@/lib/productos';
+import { listarVentas, resumenVentas } from '@/lib/ventas';
+
+export default async function Inicio({ searchParams }: { searchParams: Promise<{ 'sin-permiso'?: string }> }) {
+  const yo = await requerirUsuario();
+  const sp = await searchParams;
+  const hoy = hoyTienda();
+  const [resumen, alertas, pocos, ultimas, cierre] = await Promise.all([
+    resumenVentas(hoy, hoy), contarAlertas(), buscarProductos({ filtro: 'bajos', limite: 8 }),
+    listarVentas(hoy, hoy, 5), cierreDe(hoy),
+  ]);
+  const esAdmin = yo.rol === 'ADMIN';
+
+  return (
+    <>
+      {sp['sin-permiso'] && <p className="mensaje aviso">Esa opción es solo para el administrador.</p>}
+      <div className="titulo-fila">
+        <h1>Hola, {yo.nombre.split(' ')[0]}</h1>
+        {!cierre && <Link href="/vender" className="boton">Nueva venta</Link>}
+      </div>
+      {cierre && <p className="mensaje aviso">La caja de hoy ya se cerró.</p>}
+
+      <div className="kpis">
+        <div className="kpi"><span>Ventas de hoy</span><strong>{resumen.ventas}</strong></div>
+        <div className="kpi"><span>Vendido hoy</span><strong>{pesos(resumen.total)}</strong></div>
+        {esAdmin && <div className="kpi"><span>Ganancia de hoy</span><strong>{pesos(resumen.ganancia)}</strong></div>}
+        <Link href="/productos?filtro=bajos" className="kpi" style={{ textDecoration: 'none', color: 'inherit' }}>
+          <span>Quedan pocos / agotados</span><strong>{alertas.bajos} / {alertas.agotados}</strong>
+        </Link>
+      </div>
+
+      <div className="rejilla-2">
+        <section className="panel">
+          <h2>Últimas ventas</h2>
+          {ultimas.length === 0 ? <p className="suave">Todavía no hay ventas hoy.</p> : (
+            <table className="tabla">
+              <tbody>{ultimas.map((v) => (
+                <tr key={v.id}>
+                  <td><Link href={`/cuentas/${v.id}`}>#{v.id}</Link> <span className="suave pequeno">{hora(v.fechaHora)}</span></td>
+                  <td className="num">{v.estado === 'ANULADA' ? <s>{pesos(v.total)}</s> : pesos(v.total)}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          )}
+          <p><Link href="/cuentas">Ver todas las cuentas</Link></p>
+        </section>
+        <section className="panel">
+          <h2>Por surtir</h2>
+          {pocos.length === 0 ? <p className="suave">Todo tiene buenas existencias.</p> : (
+            <table className="tabla">
+              <tbody>{pocos.map((p) => (
+                <tr key={p.id}>
+                  <td><Link href={`/productos/${p.id}`}>{p.nombre}</Link></td>
+                  <td className="num pequeno">{stockLegible(p.stock, p.unidadMedida, p.unidadesPorCaja, p.nombreEmpaque)}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          )}
+        </section>
+      </div>
+    </>
+  );
+}

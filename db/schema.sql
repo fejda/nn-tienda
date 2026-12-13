@@ -1,14 +1,18 @@
 -- =====================================================================
--- nn-tienda · Esquema de base de datos (PostgreSQL, p. ej. Neon)
--- Sirve para cualquiera de los dos caminos (Java o Next.js).
+-- nn-tienda · Esquema de base de datos (PostgreSQL / Neon)
 --
--- Idea central: el inventario SIEMPRE se guarda en la unidad más pequeña
--- (una pasta, un jabón, un gramo). Una "caja" es solo una forma de vender
--- N unidades a otro precio. Así nunca se descuadra el stock.
+-- Se puede ejecutar varias veces sin dañar nada (IF NOT EXISTS):
+--     npm run db:setup
+--
+-- Idea central del inventario: el stock SIEMPRE se guarda en la unidad
+-- más pequeña (una pasta, un jabón, un kilo). Una "caja" es solo una forma
+-- de vender N unidades juntas a otro precio. La pantalla muestra el stock
+-- como "3 cajas + 5 sueltas" dividiendo entre unidades_por_caja.
+-- Así es imposible que el conteo de cajas y el de unidades se descuadren.
 -- =====================================================================
 
--- ---------- Usuarios y roles ----------
-CREATE TABLE usuarios (
+-- ---------- Usuarios ----------
+CREATE TABLE IF NOT EXISTS usuarios (
     id                BIGSERIAL PRIMARY KEY,
     username          VARCHAR(50)  NOT NULL UNIQUE,
     nombre_completo   VARCHAR(120) NOT NULL,
@@ -17,20 +21,33 @@ CREATE TABLE usuarios (
     activo            BOOLEAN      NOT NULL DEFAULT TRUE,
     intentos_fallidos INT          NOT NULL DEFAULT 0,
     bloqueado_hasta   TIMESTAMPTZ,
+    -- Sube en 1 cuando cambia la clave o se desactiva: invalida las sesiones abiertas
+    sesion_version    INT          NOT NULL DEFAULT 1,
     creado_en         TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 
+-- ---------- Datos de la tienda (una sola fila, id = 1) ----------
+CREATE TABLE IF NOT EXISTS ajustes (
+    id          SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+    nombre      VARCHAR(120) NOT NULL DEFAULT 'Mi tienda',
+    nit         VARCHAR(40),
+    direccion   VARCHAR(200),
+    telefono    VARCHAR(40),
+    pie_factura VARCHAR(300) DEFAULT '¡Gracias por su compra!'
+);
+INSERT INTO ajustes (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+
 -- ---------- Categorías (aseo, comida, droguería, ...) ----------
-CREATE TABLE categorias (
+CREATE TABLE IF NOT EXISTS categorias (
     id     BIGSERIAL PRIMARY KEY,
     nombre VARCHAR(60) NOT NULL UNIQUE
 );
 
 -- ---------- Productos ----------
-CREATE TABLE productos (
+CREATE TABLE IF NOT EXISTS productos (
     id                  BIGSERIAL PRIMARY KEY,
     nombre              VARCHAR(150) NOT NULL,
-    categoria_id        BIGINT REFERENCES categorias(id),
+    categoria_id        BIGINT REFERENCES categorias(id) ON DELETE SET NULL,
 
     -- Código de la unidad. Opcional: hay productos sueltos sin código.
     codigo_barras       VARCHAR(64) UNIQUE,
@@ -38,10 +55,15 @@ CREATE TABLE productos (
     -- Cómo se mide la unidad: UND (pieza), KG, LB, L. Para granel se usan decimales.
     unidad_medida       VARCHAR(5)    NOT NULL DEFAULT 'UND'
                         CHECK (unidad_medida IN ('UND', 'KG', 'LB', 'L')),
-    precio_unidad       NUMERIC(12,2) NOT NULL CHECK (precio_unidad >= 0),
+    -- ¿Se puede vender una sola unidad (una pasta suelta)? Si es FALSE, solo se
+    -- vende el empaque completo (el sobre, la caja...).
+    vende_por_unidad    BOOLEAN       NOT NULL DEFAULT TRUE,
+    precio_unidad       NUMERIC(12,2) CHECK (precio_unidad >= 0),     -- vacío si no se vende suelto
     costo_unidad        NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (costo_unidad >= 0),
 
-    -- Presentación por caja (opcional). Si se llena, se puede vender la caja entera.
+    -- Empaque (opcional): caja, sobre, paquete... Si se llena, se vende completo.
+    -- (Las columnas dicen "caja" por simplicidad, pero sirven para cualquier empaque.)
+    nombre_empaque      VARCHAR(30)   NOT NULL DEFAULT 'caja',
     unidades_por_caja   INT           CHECK (unidades_por_caja IS NULL OR unidades_por_caja >= 2),
     precio_caja         NUMERIC(12,2) CHECK (precio_caja IS NULL OR precio_caja >= 0),
     codigo_barras_caja  VARCHAR(64) UNIQUE,              -- la caja suele traer otro código
@@ -51,7 +73,6 @@ CREATE TABLE productos (
     umbral_stock_bajo   NUMERIC(12,3) NOT NULL DEFAULT 5 CHECK (umbral_stock_bajo >= 0),
 
     descripcion         TEXT,
-    imagen_url          VARCHAR(500),
     activo              BOOLEAN     NOT NULL DEFAULT TRUE,
     creado_en           TIMESTAMPTZ NOT NULL DEFAULT now(),
     actualizado_en      TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -59,12 +80,19 @@ CREATE TABLE productos (
     -- Caja completa o nada: si hay unidades por caja, debe haber precio de caja (y al revés)
     CONSTRAINT caja_completa CHECK (
         (unidades_por_caja IS NULL AND precio_caja IS NULL)
-     OR (unidades_por_caja IS NOT NULL AND precio_caja IS NOT NULL))
+     OR (unidades_por_caja IS NOT NULL AND precio_caja IS NOT NULL)),
+    -- Algo se tiene que poder vender: suelto o en empaque
+    CONSTRAINT se_puede_vender CHECK (vende_por_unidad OR unidades_por_caja IS NOT NULL),
+    CONSTRAINT precio_si_se_vende_suelto CHECK (NOT vende_por_unidad OR precio_unidad IS NOT NULL),
+    -- La caja solo tiene sentido para productos que se cuentan por pieza
+    CONSTRAINT caja_solo_por_unidad CHECK (unidades_por_caja IS NULL OR unidad_medida = 'UND'),
+    -- El código de la unidad y el de la caja no pueden ser el mismo
+    CONSTRAINT codigos_distintos CHECK (codigo_barras IS NULL OR codigo_barras <> codigo_barras_caja)
 );
-CREATE INDEX idx_productos_nombre ON productos (lower(nombre));
+CREATE INDEX IF NOT EXISTS idx_productos_nombre ON productos (lower(nombre));
 
--- ---------- Ventas (las "cuentas") ----------
-CREATE TABLE cierres_caja (
+-- ---------- Cierres de caja ----------
+CREATE TABLE IF NOT EXISTS cierres_caja (
     id                BIGSERIAL PRIMARY KEY,
     fecha             DATE          NOT NULL UNIQUE,     -- un cierre por día
     usuario_id        BIGINT        NOT NULL REFERENCES usuarios(id),
@@ -72,36 +100,45 @@ CREATE TABLE cierres_caja (
     total_ventas      NUMERIC(14,2) NOT NULL,
     total_costo       NUMERIC(14,2) NOT NULL,
     ganancia          NUMERIC(14,2) NOT NULL,
+    efectivo_esperado NUMERIC(14,2) NOT NULL,            -- ventas pagadas en efectivo
     efectivo_contado  NUMERIC(14,2) NOT NULL,
     diferencia        NUMERIC(14,2) NOT NULL,            -- contado - esperado
     observaciones     VARCHAR(500),
     cerrado_en        TIMESTAMPTZ   NOT NULL DEFAULT now()
 );
 
-CREATE TABLE ventas (
+-- ---------- Ventas (las "cuentas") ----------
+CREATE TABLE IF NOT EXISTS ventas (
     id            BIGSERIAL PRIMARY KEY,
     fecha_hora    TIMESTAMPTZ   NOT NULL DEFAULT now(),
+    fecha         DATE          NOT NULL,                -- día de la tienda (zona horaria local)
     usuario_id    BIGINT        NOT NULL REFERENCES usuarios(id),
     estado        VARCHAR(12)   NOT NULL DEFAULT 'COMPLETADA'
                   CHECK (estado IN ('COMPLETADA', 'ANULADA')),
     total         NUMERIC(14,2) NOT NULL CHECK (total >= 0),
+    metodo_pago   VARCHAR(15)   NOT NULL DEFAULT 'EFECTIVO'
+                  CHECK (metodo_pago IN ('EFECTIVO', 'TRANSFERENCIA', 'TARJETA')),  -- Nequi/Daviplata = transferencia
     monto_pagado  NUMERIC(14,2) NOT NULL CHECK (monto_pagado >= 0),
     vueltas       NUMERIC(14,2) NOT NULL CHECK (vueltas >= 0),
-    cliente       VARCHAR(120),                          -- opcional, para la factura
-    cierre_id     BIGINT REFERENCES cierres_caja(id)
+    cliente       VARCHAR(120),                          -- opcional, para la cuenta impresa
+    anulada_por   BIGINT REFERENCES usuarios(id),
+    anulada_en    TIMESTAMPTZ
 );
-CREATE INDEX idx_ventas_fecha ON ventas (fecha_hora);
+CREATE INDEX IF NOT EXISTS idx_ventas_fecha ON ventas (fecha);
 
-CREATE TABLE detalle_venta (
+CREATE TABLE IF NOT EXISTS detalle_venta (
     id                   BIGSERIAL PRIMARY KEY,
     venta_id             BIGINT        NOT NULL REFERENCES ventas(id) ON DELETE CASCADE,
     producto_id          BIGINT        NOT NULL REFERENCES productos(id),
+    nombre_producto      VARCHAR(150)  NOT NULL,          -- nombre de ESE momento
     -- Se vendió por unidad o por caja
     presentacion         VARCHAR(6)    NOT NULL CHECK (presentacion IN ('UNIDAD', 'CAJA')),
+    detalle_presentacion VARCHAR(60)   NOT NULL,          -- "und", "kg", "caja x12" (para la cuenta)
     cantidad             NUMERIC(12,3) NOT NULL CHECK (cantidad > 0),   -- cuántas unidades o cajas
     unidades_descontadas NUMERIC(12,3) NOT NULL CHECK (unidades_descontadas > 0),
-    -- Precios y costo de ESE momento (si luego cambia el precio, la cuenta vieja no cambia)
+    -- Precio y costo de ESE momento (si luego cambia el precio, la cuenta vieja no cambia)
     precio_aplicado      NUMERIC(12,2) NOT NULL,          -- precio de 1 unidad o de 1 caja
     costo_total          NUMERIC(14,2) NOT NULL,
     subtotal             NUMERIC(14,2) NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_detalle_venta ON detalle_venta (venta_id);

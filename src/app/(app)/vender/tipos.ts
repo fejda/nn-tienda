@@ -1,0 +1,26 @@
+/** Lo que la pantalla de venta conoce de un producto (sin el costo: el cajero no lo necesita). */
+export type ProductoVenta = {
+  id: number;
+  nombre: string;
+  unidadMedida: 'UND' | 'KG' | 'LB' | 'L';
+  vendePorUnidad: boolean;
+  precioUnidad: number | null;   // centavos
+  nombreEmpaque: string;
+  unidadesPorCaja: number | null;
+  precioCaja: number | null;     // centavos
+  stock: number;                 // milésimas
+  /** Si se buscó con el código de la caja, se agrega la caja directamente. */
+  coincideCaja?: boolean;
+};
+
+export type LineaCarrito = {
+  productoId: number;
+  presentacion: 'UNIDAD' | 'CAJA';
+  cantidad: number; // milésimas (1 unidad = 1000; 0,5 kg = 500)
+};
+
+export type MetodoPago = 'EFECTIVO' | 'TRANSFERENCIA' | 'TARJETA';
+
+export type ResultadoVenta =
+  | { ok: true; ventaId: number; total: number; vueltas: number }
+  | { ok: false; error: string };

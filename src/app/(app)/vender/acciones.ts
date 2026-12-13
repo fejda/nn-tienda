@@ -1,0 +1,176 @@
+'use server';
+
+import { revalidatePath } from 'next/cache';
+import { z } from 'zod';
+import { requerirUsuario } from '@/lib/auth';
+import { transaccion, unaFila } from '@/lib/db';
+import { hoyTienda } from '@/lib/fechas';
+import { aCentavos, aMilesimas, centavosATexto, milesimasATexto, multiplicar, plural } from '@/lib/numeros';
+import { buscarProductos, estaAgotado } from '@/lib/productos';
+import type { ProductoVenta, ResultadoVenta } from './tipos';
+
+/** Busca para la pantalla de venta. Si el texto es un código exacto, devuelve solo ese. */
+export async function buscarParaVenta(texto: string): Promise<ProductoVenta[]> {
+  await requerirUsuario();
+  const t = String(texto ?? '').trim().slice(0, 100);
+  if (!t) return [];
+  const productos = await buscarProductos({ texto: t, limite: 20 });
+  return productos
+    .filter((p) => !estaAgotado(p))
+    .map((p) => ({
+      id: p.id,
+      nombre: p.nombre,
+      unidadMedida: p.unidadMedida,
+      vendePorUnidad: p.vendePorUnidad,
+      precioUnidad: p.precioUnidad,
+      nombreEmpaque: p.nombreEmpaque,
+      unidadesPorCaja: p.unidadesPorCaja,
+      precioCaja: p.precioCaja,
+      stock: p.stock,
+      coincideCaja: !!p.codigoBarrasCaja && p.codigoBarrasCaja === t,
+    }));
+}
+
+const esquemaVenta = z.object({
+  lineas: z
+    .array(z.object({
+      productoId: z.number().int().positive(),
+      presentacion: z.enum(['UNIDAD', 'CAJA']),
+      cantidad: z.number().int().positive().max(9_999_999),
+    }))
+    .min(1, 'El carrito está vacío')
+    .max(200),
+  metodoPago: z.enum(['EFECTIVO', 'TRANSFERENCIA', 'TARJETA']),
+  montoPagado: z.number().int().min(0).max(99_999_999_999), // centavos
+  cliente: z.string().trim().max(120),
+});
+
+type FilaBloqueada = {
+  id: number; nombre: string; unidad_medida: string; vende_por_unidad: boolean; precio_unidad: string | null;
+  costo_unidad: string; nombre_empaque: string; unidades_por_caja: number | null; precio_caja: string | null;
+  stock: string; activo: boolean;
+};
+
+class ErrorVenta extends Error {}
+
+/**
+ * Registra una venta. Todo pasa en UNA transacción:
+ * si algo falla (por ejemplo, no alcanza el stock), no se guarda nada.
+ * Los precios y totales se calculan AQUÍ en el servidor, nunca se confía en lo que manda el navegador.
+ */
+export async function registrarVenta(datos: unknown): Promise<ResultadoVenta> {
+  const usuario = await requerirUsuario();
+  const r = esquemaVenta.safeParse(datos);
+  if (!r.success) return { ok: false, error: r.error.issues[0]?.message ?? 'Datos de la venta no válidos' };
+  const { lineas, metodoPago, montoPagado, cliente } = r.data;
+  const fecha = hoyTienda();
+
+  try {
+    const resultado = await transaccion(async (db) => {
+      // Se toma este candado primero: si justo se está cerrando la caja, la venta espera
+      // a que termine el cierre y luego lo ve (así ninguna venta queda por fuera del cierre).
+      await db.query('LOCK TABLE ventas IN ROW EXCLUSIVE MODE');
+      const cierre = await db.query('SELECT 1 FROM cierres_caja WHERE fecha = $1', [fecha]);
+      if (cierre.rowCount) throw new ErrorVenta('La caja de hoy ya se cerró. No se pueden registrar más ventas hoy.');
+
+      // Se "bloquean" los productos (FOR UPDATE) para que dos cajas no vendan la última unidad a la vez.
+      // Se ordenan por id para evitar bloqueos cruzados.
+      const ids = [...new Set(lineas.map((l) => l.productoId))].sort((a, b) => a - b);
+      const filas = await db.query<FilaBloqueada>(
+        `SELECT id, nombre, unidad_medida, vende_por_unidad, precio_unidad, costo_unidad, nombre_empaque,
+                unidades_por_caja, precio_caja, stock, activo
+           FROM productos WHERE id = ANY($1::bigint[]) ORDER BY id FOR UPDATE`,
+        [ids],
+      );
+      const porId = new Map(filas.rows.map((f) => [Number(f.id), f]));
+
+      // Cuánto se descuenta de cada producto en total (puede venir por unidad y por caja a la vez)
+      const descuento = new Map<number, number>();
+      const detalles: {
+        productoId: number; nombre: string; presentacion: 'UNIDAD' | 'CAJA'; detalle: string;
+        cantidad: number; unidades: number; precio: number; costo: number; subtotal: number;
+      }[] = [];
+
+      for (const l of lineas) {
+        const p = porId.get(l.productoId);
+        if (!p || !p.activo) throw new ErrorVenta('Uno de los productos ya no está disponible.');
+        const porPieza = p.unidad_medida === 'UND';
+        let precio: number;
+        let unidades: number;
+        let detalle: string;
+
+        if (l.presentacion === 'CAJA') {
+          if (!p.unidades_por_caja || p.precio_caja === null) throw new ErrorVenta(`"${p.nombre}" no se vende por ${p.nombre_empaque}.`);
+          if (l.cantidad % 1000 !== 0) throw new ErrorVenta(`Las ${plural(p.nombre_empaque)} de "${p.nombre}" van en números enteros.`);
+          precio = aCentavos(p.precio_caja);
+          unidades = l.cantidad * p.unidades_por_caja;
+          detalle = `${p.nombre_empaque} x${p.unidades_por_caja}`;
+        } else {
+          if (!p.vende_por_unidad || p.precio_unidad === null) {
+            throw new ErrorVenta(`"${p.nombre}" solo se vende por ${p.nombre_empaque} completo.`);
+          }
+          if (porPieza && l.cantidad % 1000 !== 0) throw new ErrorVenta(`"${p.nombre}" se vende por unidades enteras.`);
+          precio = aCentavos(p.precio_unidad);
+          unidades = l.cantidad;
+          detalle = porPieza ? 'und' : p.unidad_medida.toLowerCase();
+        }
+
+        const subtotal = multiplicar(precio, l.cantidad);
+        const costo = multiplicar(aCentavos(p.costo_unidad), unidades);
+        descuento.set(Number(p.id), (descuento.get(Number(p.id)) ?? 0) + unidades);
+        detalles.push({ productoId: Number(p.id), nombre: p.nombre, presentacion: l.presentacion, detalle,
+          cantidad: l.cantidad, unidades, precio, costo, subtotal });
+      }
+
+      for (const [id, unidades] of descuento) {
+        const p = porId.get(id)!;
+        if (aMilesimas(p.stock) < unidades) {
+          throw new ErrorVenta(`No alcanza el inventario de "${p.nombre}".`);
+        }
+      }
+
+      const total = detalles.reduce((s, d) => s + d.subtotal, 0);
+      // Con transferencia o tarjeta se paga exacto
+      const pagado = metodoPago === 'EFECTIVO' ? montoPagado : total;
+      if (pagado < total) throw new ErrorVenta('El dinero recibido no alcanza para el total.');
+      const vueltas = pagado - total;
+
+      const venta = await db.query<{ id: number }>(
+        `INSERT INTO ventas (fecha, usuario_id, total, metodo_pago, monto_pagado, vueltas, cliente)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+        [fecha, usuario.id, centavosATexto(total), metodoPago, centavosATexto(pagado), centavosATexto(vueltas),
+          cliente || null],
+      );
+      const ventaId = Number(venta.rows[0].id);
+
+      for (const d of detalles) {
+        await db.query(
+          `INSERT INTO detalle_venta (venta_id, producto_id, nombre_producto, presentacion, detalle_presentacion,
+                                      cantidad, unidades_descontadas, precio_aplicado, costo_total, subtotal)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+          [ventaId, d.productoId, d.nombre, d.presentacion, d.detalle, milesimasATexto(d.cantidad),
+            milesimasATexto(d.unidades), centavosATexto(d.precio), centavosATexto(d.costo), centavosATexto(d.subtotal)],
+        );
+      }
+      for (const [id, unidades] of descuento) {
+        await db.query('UPDATE productos SET stock = stock - $2, actualizado_en = now() WHERE id = $1',
+          [id, milesimasATexto(unidades)]);
+      }
+      return { ventaId, total, vueltas };
+    });
+
+    revalidatePath('/productos');
+    revalidatePath('/cuentas');
+    revalidatePath('/');
+    return { ok: true, ...resultado };
+  } catch (e) {
+    if (e instanceof ErrorVenta) return { ok: false, error: e.message };
+    throw e;
+  }
+}
+
+/** Para la pantalla de venta: avisa si la caja de hoy ya se cerró. */
+export async function cajaCerradaHoy(): Promise<boolean> {
+  await requerirUsuario();
+  return !!(await unaFila('SELECT 1 AS x FROM cierres_caja WHERE fecha = $1', [hoyTienda()]));
+}

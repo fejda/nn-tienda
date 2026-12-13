@@ -1,0 +1,40 @@
+'use client';
+
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+
+type Item = { href: string; texto: string; icono: React.ReactNode; soloAdmin?: boolean; clase?: string };
+
+// Íconos sencillos (SVG en línea, sin librerías)
+const i = (d: string) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d={d} />
+  </svg>
+);
+
+const ITEMS: Item[] = [
+  { href: '/', texto: 'Inicio', icono: i('M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z') },
+  { href: '/vender', texto: 'Vender', icono: i('M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.6L21 8H6M10 21h.01M17 21h.01') },
+  { href: '/productos', texto: 'Productos', icono: i('M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8') },
+  { href: '/cuentas', texto: 'Cuentas', icono: i('M6 2h9l5 5v15H6zM14 2v6h6M9 13h6M9 17h6') },
+  { href: '/cierre', texto: 'Cierre de caja', icono: i('M4 6h16v12H4zM4 10h16M8 15h2'), soloAdmin: true, clase: 'solo-pc' },
+  { href: '/usuarios', texto: 'Usuarios', icono: i('M16 21v-2a4 4 0 0 0-8 0v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z'), soloAdmin: true, clase: 'solo-pc' },
+  { href: '/ajustes', texto: 'Datos de la tienda', icono: i('M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.8 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.8-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3 14H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10 3V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.8 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1A1.7 1.7 0 0 0 21 10h.1a2 2 0 1 1 0 4H21a1.7 1.7 0 0 0-1.6 1z'), soloAdmin: true, clase: 'solo-pc' },
+  { href: '/mi-cuenta', texto: 'Mi cuenta', icono: i('M20 21a8 8 0 0 0-16 0M12 13a5 5 0 1 0 0-10 5 5 0 0 0 0 10z'), clase: 'solo-pc' },
+  { href: '/mas', texto: 'Más', icono: i('M4 6h16M4 12h16M4 18h16'), clase: 'solo-movil' },
+];
+
+export function Menu({ esAdmin }: { esAdmin: boolean }) {
+  const ruta = usePathname();
+  const activo = (href: string) => (href === '/' ? ruta === '/' : ruta.startsWith(href));
+  return (
+    <nav className="menu no-imprimir" aria-label="Menú principal">
+      {ITEMS.filter((it) => !it.soloAdmin || esAdmin).map((it) => (
+        <Link key={it.href} href={it.href} className={it.clase} aria-current={activo(it.href) ? 'page' : undefined}>
+          {it.icono}
+          <span>{it.texto}</span>
+        </Link>
+      ))}
+    </nav>
+  );
+}

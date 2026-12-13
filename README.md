@@ -8,9 +8,13 @@ Funciona en PC y en celular, y se publica gratis en **Vercel** con la base de da
 - **Productos de cualquier tipo**
   - Por unidad (una pasta, un jabón), por empaque completo (caja, sobre, paquete…) o de las dos formas.
   - Opción para decidir si un producto **se vende suelto o no** (por ejemplo, un sobre que solo se vende completo).
-  - A granel por kilo, libra o litro (arroz, aceite…), con cantidades como 1,5 kg.
+  - A granel por kilo o libra (arroz, azúcar…), con cantidades como 1,5 kg.
+  - Los líquidos (aceite, gaseosa, jabón líquido) se venden por **botella completa**: son productos por unidad.
+  - **Foto** opcional de cada producto (se puede tomar con la cámara del celular); se ve en la lista y al vender.
   - Precio por unidad y precio por empaque, cada uno con su código de barras.
 - **Inventario en cajas y sueltas**: muestra “3 cajas + 5 sueltas (41 und)” y se descuenta solo al vender por unidad o por caja.
+- **Aviso de pocas unidades** por producto. No se puede poner un aviso mayor a lo que hay en ese momento.
+- **Mensajes de error claros**: cada error dice qué campo falla y por qué (por ejemplo, “No alcanza Jabón Rey: la cuenta pide 3 und y solo hay 1 und”).
 - **Ventas** rápidas: búsqueda por nombre, lector de códigos USB o cámara del celular, efectivo con vueltas, transferencia (Nequi, Daviplata) o tarjeta.
 - **Registro de cuentas** por fechas, con cada cuenta lista para **imprimir** o descargar en **PDF**.
 - **Cierre de caja** diario: compara el efectivo contado con el esperado y guarda el historial (también en PDF).
@@ -37,6 +41,7 @@ Decisiones importantes:
   - Al cambiar la clave o desactivar a alguien, se cierran sus sesiones.
   - Los encabezados de seguridad (CSP, HSTS, anti-iframe) están en `next.config.ts`.
   - Los formularios están protegidos contra CSRF por Next.js.
+- **Las fotos se guardan en la misma base de datos** (tabla `imagenes_producto`). El navegador las achica a 640 px antes de subirlas (unos 50 KB), así que caben de sobra en el plan gratis de Neon y no hace falta otro servicio. El servidor revisa que de verdad sea JPG, PNG o WEBP mirando el contenido del archivo, y solo las entrega a quien inició sesión. Ver `src/lib/imagenes.ts`.
 - El proyecto Java anterior quedó en `java-original/` como referencia.
 
 ## Estructura

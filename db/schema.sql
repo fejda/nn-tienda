@@ -91,6 +91,17 @@ CREATE TABLE IF NOT EXISTS productos (
 );
 CREATE INDEX IF NOT EXISTS idx_productos_nombre ON productos (lower(nombre));
 
+-- Foto del producto (opcional). Se guarda en esta misma base de datos para no depender de
+-- otro servicio. El navegador la achica antes de subirla, así que pesa poco (máximo 500 KB).
+-- imagen_version cambia con cada foto nueva para que el navegador no muestre la vieja.
+ALTER TABLE productos ADD COLUMN IF NOT EXISTS imagen_version INT;
+CREATE TABLE IF NOT EXISTS imagenes_producto (
+    producto_id     BIGINT PRIMARY KEY REFERENCES productos(id) ON DELETE CASCADE,
+    tipo            VARCHAR(20) NOT NULL CHECK (tipo IN ('image/jpeg', 'image/png', 'image/webp')),
+    datos           BYTEA       NOT NULL CHECK (octet_length(datos) <= 512000),
+    actualizado_en  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 -- ---------- Cierres de caja ----------
 CREATE TABLE IF NOT EXISTS cierres_caja (
     id                BIGSERIAL PRIMARY KEY,

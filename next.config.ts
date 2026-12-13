@@ -21,6 +21,11 @@ const csp = [
 const nextConfig: NextConfig = {
   poweredByHeader: false, // no anunciar qué tecnología usa el servidor
   serverExternalPackages: ['pg'],
+  experimental: {
+    // Las fotos llegan ya achicadas (unos 50 KB), pero se deja margen por si el navegador no pudo
+    // achicarla: así el servidor alcanza a responder con un mensaje claro. Vercel acepta hasta 4,5 MB.
+    serverActions: { bodySizeLimit: '4mb' },
+  },
   async headers() {
     return [
       {

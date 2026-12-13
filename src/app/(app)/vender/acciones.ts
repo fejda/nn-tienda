@@ -5,7 +5,10 @@ import { z } from 'zod';
 import { requerirUsuario } from '@/lib/auth';
 import { transaccion, unaFila } from '@/lib/db';
 import { hoyTienda } from '@/lib/fechas';
-import { aCentavos, aMilesimas, centavosATexto, milesimasATexto, multiplicar, plural } from '@/lib/numeros';
+import {
+  aCentavos, aMilesimas, cantidad, centavosATexto, milesimasATexto, multiplicar, pesos, plural, stockLegible,
+  type UnidadMedida,
+} from '@/lib/numeros';
 import { buscarProductos, estaAgotado } from '@/lib/productos';
 import type { ProductoVenta, ResultadoVenta } from './tipos';
 
@@ -27,6 +30,7 @@ export async function buscarParaVenta(texto: string): Promise<ProductoVenta[]> {
       unidadesPorCaja: p.unidadesPorCaja,
       precioCaja: p.precioCaja,
       stock: p.stock,
+      imagenVersion: p.imagenVersion,
       coincideCaja: !!p.codigoBarrasCaja && p.codigoBarrasCaja === t,
     }));
 }
@@ -36,13 +40,15 @@ const esquemaVenta = z.object({
     .array(z.object({
       productoId: z.number().int().positive(),
       presentacion: z.enum(['UNIDAD', 'CAJA']),
-      cantidad: z.number().int().positive().max(9_999_999),
+      cantidad: z.number('Hay una cantidad vacía en la cuenta.').int().positive('Hay una cantidad en 0 en la cuenta: corrígela o quita ese producto.')
+        .max(9_999_999_000, 'Hay una cantidad demasiado grande en la cuenta. Revisa que no sobren ceros.'),
     }))
-    .min(1, 'El carrito está vacío')
-    .max(200),
-  metodoPago: z.enum(['EFECTIVO', 'TRANSFERENCIA', 'TARJETA']),
-  montoPagado: z.number().int().min(0).max(99_999_999_999), // centavos
-  cliente: z.string().trim().max(120),
+    .min(1, 'La cuenta está vacía: agrega al menos un producto.')
+    .max(200, 'La cuenta tiene más de 200 productos distintos. Divídela en dos ventas.'),
+  metodoPago: z.enum(['EFECTIVO', 'TRANSFERENCIA', 'TARJETA'], 'Elige la forma de pago.'),
+  montoPagado: z.number('Escribe cuánto te pagaron.').int().min(0, 'El dinero recibido no puede ser negativo.')
+    .max(99_999_999_999, 'El dinero recibido es demasiado alto. Revisa que no sobren ceros.'), // centavos
+  cliente: z.string().trim().max(120, 'El nombre del cliente es muy largo (máximo 120 caracteres).'),
 });
 
 type FilaBloqueada = {
@@ -93,7 +99,8 @@ export async function registrarVenta(datos: unknown): Promise<ResultadoVenta> {
 
       for (const l of lineas) {
         const p = porId.get(l.productoId);
-        if (!p || !p.activo) throw new ErrorVenta('Uno de los productos ya no está disponible.');
+        if (!p) throw new ErrorVenta('Un producto de la cuenta ya no existe. Quítalo y vuelve a buscarlo.');
+        if (!p.activo) throw new ErrorVenta(`"${p.nombre}" ya no está a la venta: lo quitaron de la lista. Quítalo de la cuenta.`);
         const porPieza = p.unidad_medida === 'UND';
         let precio: number;
         let unidades: number;
@@ -101,7 +108,9 @@ export async function registrarVenta(datos: unknown): Promise<ResultadoVenta> {
 
         if (l.presentacion === 'CAJA') {
           if (!p.unidades_por_caja || p.precio_caja === null) throw new ErrorVenta(`"${p.nombre}" no se vende por ${p.nombre_empaque}.`);
-          if (l.cantidad % 1000 !== 0) throw new ErrorVenta(`Las ${plural(p.nombre_empaque)} de "${p.nombre}" van en números enteros.`);
+          if (l.cantidad % 1000 !== 0) {
+            throw new ErrorVenta(`Los ${plural(p.nombre_empaque)} de "${p.nombre}" van en números enteros; escribiste ${cantidad(l.cantidad)}.`);
+          }
           precio = aCentavos(p.precio_caja);
           unidades = l.cantidad * p.unidades_por_caja;
           detalle = `${p.nombre_empaque} x${p.unidades_por_caja}`;
@@ -109,7 +118,9 @@ export async function registrarVenta(datos: unknown): Promise<ResultadoVenta> {
           if (!p.vende_por_unidad || p.precio_unidad === null) {
             throw new ErrorVenta(`"${p.nombre}" solo se vende por ${p.nombre_empaque} completo.`);
           }
-          if (porPieza && l.cantidad % 1000 !== 0) throw new ErrorVenta(`"${p.nombre}" se vende por unidades enteras.`);
+          if (porPieza && l.cantidad % 1000 !== 0) {
+            throw new ErrorVenta(`"${p.nombre}" se vende por unidades enteras (una botella, un paquete…); escribiste ${cantidad(l.cantidad)}.`);
+          }
           precio = aCentavos(p.precio_unidad);
           unidades = l.cantidad;
           detalle = porPieza ? 'und' : p.unidad_medida.toLowerCase();
@@ -124,15 +135,24 @@ export async function registrarVenta(datos: unknown): Promise<ResultadoVenta> {
 
       for (const [id, unidades] of descuento) {
         const p = porId.get(id)!;
-        if (aMilesimas(p.stock) < unidades) {
-          throw new ErrorVenta(`No alcanza el inventario de "${p.nombre}".`);
+        const hay = aMilesimas(p.stock);
+        if (hay < unidades) {
+          const unidad = p.unidad_medida as UnidadMedida;
+          const legible = (m: number) => stockLegible(m, unidad, p.unidades_por_caja, p.nombre_empaque);
+          throw new ErrorVenta(
+            hay <= 0
+              ? `"${p.nombre}" se agotó: no queda nada en el inventario. Quítalo de la cuenta.`
+              : `No alcanza "${p.nombre}": la cuenta pide ${legible(unidades)} y solo hay ${legible(hay)}.`,
+          );
         }
       }
 
       const total = detalles.reduce((s, d) => s + d.subtotal, 0);
       // Con transferencia o tarjeta se paga exacto
       const pagado = metodoPago === 'EFECTIVO' ? montoPagado : total;
-      if (pagado < total) throw new ErrorVenta('El dinero recibido no alcanza para el total.');
+      if (pagado < total) {
+        throw new ErrorVenta(`Faltan ${pesos(total - pagado)}: el total es ${pesos(total)} y recibiste ${pesos(pagado)}.`);
+      }
       const vueltas = pagado - total;
 
       const venta = await db.query<{ id: number }>(

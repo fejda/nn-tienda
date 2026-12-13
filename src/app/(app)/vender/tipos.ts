@@ -9,6 +9,7 @@ export type ProductoVenta = {
   unidadesPorCaja: number | null;
   precioCaja: number | null;     // centavos
   stock: number;                 // milésimas
+  imagenVersion: number | null;  // null si no tiene foto
   /** Si se buscó con el código de la caja, se agrega la caja directamente. */
   coincideCaja?: boolean;
 };

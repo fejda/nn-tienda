@@ -5,7 +5,12 @@ import { redirect } from 'next/navigation';
 import { z } from 'zod';
 import { requerirAdmin } from '@/lib/auth';
 import { consulta, transaccion, unaFila } from '@/lib/db';
-import { centavosATexto, milesimasATexto } from '@/lib/numeros';
+import {
+  cantidad, centavosATexto, milesimasATexto, NOMBRE_UNIDAD, plural, stockLegible, type UnidadMedida,
+} from '@/lib/numeros';
+import { detectarTipoImagen, MAX_BYTES_IMAGEN, tamanoLegible } from '@/lib/imagenes';
+import { productoPorId } from '@/lib/productos';
+import { aNumero, citar, leerCantidad, leerDinero, mayuscula, resumenErrores } from './campos';
 
 /** Lo que devuelve el formulario si algo está mal: errores por campo y lo que se escribió. */
 export type EstadoProducto = {
@@ -15,60 +20,49 @@ export type EstadoProducto = {
   intento?: number;
 };
 
-// ---------- Ayudas para leer números del formulario ----------
-// Acepta "1800", "1.800" (punto de miles) o "1800,50" (coma decimal).
-function aNumero(texto: string): number {
-  let t = texto.trim().replace(/\s|\$/g, '');
-  if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(t)) t = t.replace(/\./g, '');
-  t = t.replace(',', '.');
-  return t === '' ? NaN : Number(t);
-}
+const codigo = (campo: string) =>
+  z
+    .string()
+    .trim()
+    .max(64, `${mayuscula(campo)} es muy largo (máximo 64 caracteres).`)
+    .superRefine((c, ctx) => {
+      const raros = [...new Set(c.replace(/[A-Za-z0-9._-]/g, ''))].join(' ');
+      if (raros) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `${mayuscula(campo)} solo puede tener letras sin tilde, números, punto y guiones. Sobra: ${raros === ' ' ? 'un espacio' : raros}`,
+        });
+      }
+    })
+    .transform((c) => (c === '' ? null : c));
 
-const dinero = (campo: string) =>
-  z.string().transform((t, ctx) => {
-    const n = aNumero(t);
-    if (!Number.isFinite(n) || n < 0 || n > 9_999_999_999) {
-      ctx.addIssue({ code: 'custom', message: `Escribe un valor válido para ${campo}` });
-      return z.NEVER;
-    }
-    return Math.round(n * 100); // centavos
-  });
-
-const cantidadNoNegativa = (campo: string) =>
-  z.string().transform((t, ctx) => {
-    const n = t.trim() === '' ? 0 : aNumero(t);
-    if (!Number.isFinite(n) || n < 0 || n > 9_999_999) {
-      ctx.addIssue({ code: 'custom', message: `Escribe una cantidad válida para ${campo}` });
-      return z.NEVER;
-    }
-    return Math.round(n * 1000); // milésimas
-  });
-
-const codigo = z
-  .string()
-  .trim()
-  .max(64)
-  .refine((c) => c === '' || /^[A-Za-z0-9._-]+$/.test(c), 'Solo letras, números, punto y guiones')
-  .transform((c) => (c === '' ? null : c));
-
-const textoOpcional = (max: number) =>
-  z.string().trim().max(max).transform((t) => (t === '' ? null : t));
+const textoOpcional = (max: number, campo: string) =>
+  z.string().trim()
+    .max(max, `${mayuscula(campo)} es muy largo (máximo ${max} caracteres).`)
+    .transform((t) => (t === '' ? null : t));
 
 const esquemaBase = z.object({
   id: z.string().transform((t) => (t ? Number(t) : null)),
-  nombre: z.string().trim().min(1, 'Escribe el nombre').max(150),
+  nombre: z.string().trim()
+    .min(1, 'Escribe el nombre del producto.')
+    .max(150, 'El nombre es muy largo (máximo 150 caracteres).'),
   categoriaId: z.string().transform((t) => (t && t !== 'nueva' ? Number(t) : null)),
-  categoriaNueva: textoOpcional(60),
-  unidadMedida: z.enum(['UND', 'KG', 'LB', 'L']),
-  codigoBarras: codigo,
+  categoriaNueva: textoOpcional(60, 'el nombre de la categoría'),
+  unidadMedida: z.enum(['UND', 'KG', 'LB', 'L'], 'Elige cómo se mide el producto.'),
+  codigoBarras: codigo('el código de barras'),
   vendePorUnidad: z.boolean(),
   tieneEmpaque: z.boolean(),
-  descripcion: textoOpcional(2000),
+  descripcion: textoOpcional(2000, 'las notas'),
 });
 
 function leer(form: FormData, campo: string): string {
   const v = form.get(campo);
   return typeof v === 'string' ? v : '';
+}
+
+/** "3 und", "2,5 kg" */
+function enUnidades(milesimas: number, unidad: UnidadMedida): string {
+  return unidad === 'UND' ? `${cantidad(milesimas)} und` : `${cantidad(milesimas)} ${NOMBRE_UNIDAD[unidad]}`;
 }
 
 /** Crear o editar un producto. Solo el administrador. */
@@ -79,7 +73,30 @@ export async function guardarProducto(previo: EstadoProducto, form: FormData): P
   for (const [k, v] of form.entries()) if (typeof v === 'string') valores[k] = v;
   const intento = (previo.intento ?? 0) + 1;
   const errores: Record<string, string> = {};
-  const fallar = (general?: string) => ({ errores, general, valores, intento });
+
+  // Foto: el navegador ya la achicó; aquí se revisa de nuevo (nunca se confía en el navegador)
+  const archivo = form.get('imagen');
+  const eligioFoto = archivo instanceof File && archivo.size > 0;
+  let imagen: { tipo: string; datos: Buffer } | null = null;
+  if (eligioFoto) {
+    if (archivo.size > MAX_BYTES_IMAGEN) {
+      errores.imagen = `La foto pesa ${tamanoLegible(archivo.size)} y el máximo es ${tamanoLegible(MAX_BYTES_IMAGEN)}. Elige otra o tómala de nuevo con la cámara.`;
+    } else {
+      const datos = Buffer.from(await archivo.arrayBuffer());
+      const tipo = detectarTipoImagen(datos);
+      if (tipo) imagen = { tipo, datos };
+      else errores.imagen = `"${citar(archivo.name)}" no es una foto JPG, PNG o WEBP.`;
+    }
+  }
+  const quitarImagen = form.get('quitarImagen') === 'on';
+
+  const fallar = (general?: string): EstadoProducto => ({
+    errores,
+    general: general ?? resumenErrores(errores),
+    // La foto elegida se pierde al volver a mostrar el formulario: se avisa para elegirla otra vez
+    valores: eligioFoto && !errores.imagen ? { ...valores, imagenPerdida: '1' } : valores,
+    intento,
+  });
 
   const base = esquemaBase.safeParse({
     id: leer(form, 'id'),
@@ -93,22 +110,41 @@ export async function guardarProducto(previo: EstadoProducto, form: FormData): P
     descripcion: leer(form, 'descripcion'),
   });
   if (!base.success) {
-    for (const issue of base.error.issues) errores[String(issue.path[0])] = issue.message;
+    for (const issue of base.error.issues) errores[String(issue.path[0])] ??= issue.message;
     return fallar();
   }
   const d = base.data;
+
+  // Al editar se necesita cómo estaba antes (para los líquidos y para el aviso de pocas unidades)
+  const actual = d.id === null ? null : await productoPorId(d.id);
+  if (d.id !== null && (!actual || !actual.activo)) {
+    return fallar('Este producto ya no existe: alguien lo quitó de la lista. Vuelve a Productos.');
+  }
+
+  if (leer(form, 'categoriaId') === 'nueva' && !d.categoriaNueva) {
+    errores.categoriaNueva = 'Escribe el nombre de la nueva categoría, o elige una de la lista.';
+  }
+
+  // Los líquidos se venden por botella (unidad). "Litros a granel" solo queda para productos viejos.
+  if (d.unidadMedida === 'L' && actual?.unidadMedida !== 'L') {
+    errores.unidadMedida = 'Los líquidos se venden por botella completa: elige "Unidades" y pon el tamaño en el nombre (ej.: Aceite 1 L).';
+  }
+
   const porPieza = d.unidadMedida === 'UND';
   const tieneEmpaque = d.tieneEmpaque && porPieza; // a granel no hay cajas
+  const unidadTexto = porPieza ? 'unidad' : NOMBRE_UNIDAD[d.unidadMedida];
 
   if (!d.vendePorUnidad && !tieneEmpaque) {
-    errores.vendePorUnidad = 'El producto debe venderse por unidad, por empaque, o de las dos formas';
+    errores.vendePorUnidad = porPieza
+      ? 'Marca al menos una forma de venderlo: por unidad, por empaque completo, o las dos.'
+      : `Marca "Se vende por ${unidadTexto}": es la única forma de vender un producto a granel.`;
   }
 
   // Precio por unidad (solo si se vende suelto)
   let precioUnidad: number | null = null;
   if (d.vendePorUnidad) {
-    const r = dinero('el precio por unidad').safeParse(leer(form, 'precioUnidad'));
-    if (r.success) precioUnidad = r.data; else errores.precioUnidad = r.error.issues[0].message;
+    const r = leerDinero(leer(form, 'precioUnidad'), `el precio por ${unidadTexto}`, { mayorQueCero: true });
+    if (r.ok) precioUnidad = r.valor; else errores.precioUnidad = r.error;
   }
 
   // Empaque: caja, sobre, paquete...
@@ -118,62 +154,88 @@ export async function guardarProducto(previo: EstadoProducto, form: FormData): P
   let nombreEmpaque = 'caja';
   if (tieneEmpaque) {
     nombreEmpaque = (leer(form, 'nombreEmpaque').trim().toLowerCase() || 'caja').slice(0, 30);
-    const u = Number(leer(form, 'unidadesPorCaja'));
-    if (!Number.isInteger(u) || u < 2 || u > 100_000) errores.unidadesPorCaja = 'Debe ser un número entero de 2 en adelante';
+    const texto = leer(form, 'unidadesPorCaja').trim();
+    const u = aNumero(texto);
+    if (texto === '') errores.unidadesPorCaja = `Escribe cuántas unidades trae cada ${nombreEmpaque}.`;
+    else if (!Number.isFinite(u)) errores.unidadesPorCaja = `"${citar(texto)}" no es un número. Escribe cuántas unidades trae cada ${nombreEmpaque}, por ejemplo 12.`;
+    else if (!Number.isInteger(u)) errores.unidadesPorCaja = `Las unidades por ${nombreEmpaque} van en número entero; escribiste ${citar(texto)}.`;
+    else if (u < 2) errores.unidadesPorCaja = `Cada ${nombreEmpaque} debe traer al menos 2 unidades. Si trae 1, quita la opción de empaque y véndelo por unidad.`;
+    else if (u > 100_000) errores.unidadesPorCaja = `Son demasiadas unidades por ${nombreEmpaque} (máximo 100.000).`;
     else unidadesPorCaja = u;
-    const r = dinero(`el precio del ${nombreEmpaque}`).safeParse(leer(form, 'precioCaja'));
-    if (r.success) precioCaja = r.data; else errores.precioCaja = r.error.issues[0].message;
-    const c = codigo.safeParse(leer(form, 'codigoBarrasCaja'));
+
+    const r = leerDinero(leer(form, 'precioCaja'), `el precio del ${nombreEmpaque}`, { mayorQueCero: true });
+    if (r.ok) precioCaja = r.valor; else errores.precioCaja = r.error;
+    const c = codigo(`el código del ${nombreEmpaque}`).safeParse(leer(form, 'codigoBarrasCaja'));
     if (c.success) codigoCaja = c.data; else errores.codigoBarrasCaja = c.error.issues[0].message;
     if (codigoCaja && codigoCaja === d.codigoBarras) {
-      errores.codigoBarrasCaja = 'El código del empaque debe ser distinto al de la unidad';
+      errores.codigoBarrasCaja = `El código del ${nombreEmpaque} es igual al de la unidad; deben ser distintos. Si no tiene otro, déjalo vacío.`;
     }
   }
 
   // Costo: se puede escribir por unidad o por empaque completo (lo que diga la factura del proveedor)
   let costoUnidad = 0;
-  const rCosto = dinero('el costo').safeParse(leer(form, 'costo') || '0');
-  if (!rCosto.success) errores.costo = rCosto.error.issues[0].message;
-  else {
-    const costoDeEmpaque = leer(form, 'costoEs') === 'empaque' && unidadesPorCaja;
-    costoUnidad = costoDeEmpaque ? Math.round(rCosto.data / unidadesPorCaja!) : rCosto.data;
-  }
+  const costoDeEmpaque = leer(form, 'costoEs') === 'empaque' && tieneEmpaque;
+  const rCosto = leerDinero(leer(form, 'costo'), costoDeEmpaque ? `el costo del ${nombreEmpaque}` : 'el costo', { siVacio: 0 });
+  if (!rCosto.ok) errores.costo = rCosto.error;
+  else if (costoDeEmpaque && unidadesPorCaja) costoUnidad = Math.round(rCosto.valor / unidadesPorCaja);
+  else if (!costoDeEmpaque) costoUnidad = rCosto.valor;
 
   // Stock: con empaque se escribe "cajas + sueltas"; si no, una sola cantidad
-  let stock = 0;
-  if (tieneEmpaque && unidadesPorCaja) {
-    const cajas = cantidadNoNegativa('las cajas').safeParse(leer(form, 'stockCajas'));
-    const sueltas = cantidadNoNegativa('las unidades sueltas').safeParse(leer(form, 'stockSueltas'));
-    if (!cajas.success) errores.stockCajas = cajas.error.issues[0].message;
-    if (!sueltas.success) errores.stockSueltas = sueltas.error.issues[0].message;
-    if (cajas.success && sueltas.success) stock = cajas.data * unidadesPorCaja + sueltas.data;
+  let stock: number | null = null;
+  if (tieneEmpaque) {
+    const cajas = leerCantidad(leer(form, 'stockCajas'), `los ${plural(nombreEmpaque)} cerrados`, { entero: true, siVacio: 0 });
+    const sueltas = leerCantidad(leer(form, 'stockSueltas'), 'las unidades sueltas', { entero: true, siVacio: 0 });
+    if (!cajas.ok) errores.stockCajas = cajas.error;
+    if (!sueltas.ok) errores.stockSueltas = sueltas.error;
+    if (cajas.ok && sueltas.ok && unidadesPorCaja) stock = cajas.valor * unidadesPorCaja + sueltas.valor;
   } else {
-    const r = cantidadNoNegativa('el stock').safeParse(leer(form, 'stock'));
-    if (r.success) stock = r.data; else errores.stock = r.error.issues[0].message;
+    const r = leerCantidad(leer(form, 'stock'), 'la cantidad disponible', { entero: porPieza, siVacio: 0 });
+    if (r.ok) stock = r.valor; else errores.stock = r.error;
   }
-  const umbral = cantidadNoNegativa('el aviso de stock bajo').safeParse(leer(form, 'umbral') || '5');
-  if (!umbral.success) errores.umbral = umbral.error.issues[0].message;
 
-  if (porPieza && stock % 1000 !== 0) errores.stock = errores.stockSueltas = 'Las unidades deben ser números enteros';
+  // Aviso de pocas unidades: no puede ser mayor que lo que hay ahora.
+  // Vacío = 5 (o lo que haya, si hay menos de 5).
+  let umbral: number | null = null;
+  const textoUmbral = leer(form, 'umbral');
+  const rUmbral = leerCantidad(textoUmbral, 'el aviso de pocas unidades', { entero: porPieza });
+  if (textoUmbral.trim() === '') umbral = stock === null ? null : Math.min(5000, stock);
+  else if (!rUmbral.ok) errores.umbral = rUmbral.error;
+  else umbral = rUmbral.valor;
+
+  if (umbral !== null && stock !== null) {
+    // Al editar solo se revisa si cambió el aviso o el inventario: es normal que, con las ventas,
+    // queden menos unidades que el aviso (justo para eso es el aviso).
+    const cambio = !actual || actual.umbral !== umbral || actual.stock !== stock;
+    if (cambio && umbral > stock) {
+      const hay = tieneEmpaque && unidadesPorCaja
+        ? stockLegible(stock, 'UND', unidadesPorCaja, nombreEmpaque)
+        : enUnidades(stock, d.unidadMedida);
+      errores.umbral = `El aviso no puede ser mayor que lo que hay ahora: hay ${hay} y escribiste ${enUnidades(umbral, d.unidadMedida)}. Escribe ${cantidad(stock)} o menos.`;
+    }
+  }
 
   // Códigos repetidos en otros productos (sea como código de unidad o de empaque)
   for (const [campo, valor] of [['codigoBarras', d.codigoBarras], ['codigoBarrasCaja', codigoCaja]] as const) {
     if (!valor || errores[campo]) continue;
-    const otro = await unaFila<{ nombre: string }>(
-      `SELECT nombre FROM productos
+    const otro = await unaFila<{ nombre: string; activo: boolean }>(
+      `SELECT nombre, activo FROM productos
         WHERE (codigo_barras = $1 OR codigo_barras_caja = $1) AND id <> COALESCE($2, 0)`,
       [valor, d.id],
     );
-    if (otro) errores[campo] = `Ese código ya lo tiene "${otro.nombre}"`;
+    if (otro) {
+      errores[campo] = otro.activo
+        ? `El código ${valor} ya lo tiene "${otro.nombre}". Cada código debe ser de un solo producto.`
+        : `El código ${valor} lo tiene "${otro.nombre}", un producto que quitaste de la lista. Usa otro código.`;
+    }
   }
 
-  if (Object.keys(errores).length > 0) return fallar('Revisa los campos marcados.');
+  if (Object.keys(errores).length > 0 || stock === null || umbral === null) return fallar();
 
   const filaValores = [
     d.nombre, d.codigoBarras, d.unidadMedida, d.vendePorUnidad,
     precioUnidad === null ? null : centavosATexto(precioUnidad), centavosATexto(costoUnidad),
     nombreEmpaque, unidadesPorCaja, precioCaja === null ? null : centavosATexto(precioCaja), codigoCaja,
-    milesimasATexto(stock), milesimasATexto(umbral.success ? umbral.data : 5000), d.descripcion,
+    milesimasATexto(stock), milesimasATexto(umbral), d.descripcion,
   ];
 
   let id: number;
@@ -190,6 +252,7 @@ export async function guardarProducto(previo: EstadoProducto, form: FormData): P
         categoriaId = r.rows[0].id;
       }
 
+      let productoId: number;
       if (d.id === null) {
         const r = await db.query<{ id: number }>(
           `INSERT INTO productos (nombre, codigo_barras, unidad_medida, vende_por_unidad, precio_unidad,
@@ -198,24 +261,44 @@ export async function guardarProducto(previo: EstadoProducto, form: FormData): P
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
           [...filaValores, categoriaId],
         );
-        return r.rows[0].id;
+        productoId = Number(r.rows[0].id);
+      } else {
+        const r = await db.query<{ id: number }>(
+          `UPDATE productos SET nombre=$1, codigo_barras=$2, unidad_medida=$3, vende_por_unidad=$4,
+                  precio_unidad=$5, costo_unidad=$6, nombre_empaque=$7, unidades_por_caja=$8, precio_caja=$9,
+                  codigo_barras_caja=$10, stock=$11, umbral_stock_bajo=$12, descripcion=$13, categoria_id=$14,
+                  actualizado_en=now()
+            WHERE id=$15 AND activo = TRUE RETURNING id`,
+          [...filaValores, categoriaId, d.id],
+        );
+        if (r.rowCount === 0) throw new Error('NO_EXISTE');
+        productoId = Number(r.rows[0].id);
       }
-      const r = await db.query<{ id: number }>(
-        `UPDATE productos SET nombre=$1, codigo_barras=$2, unidad_medida=$3, vende_por_unidad=$4,
-                precio_unidad=$5, costo_unidad=$6, nombre_empaque=$7, unidades_por_caja=$8, precio_caja=$9,
-                codigo_barras_caja=$10, stock=$11, umbral_stock_bajo=$12, descripcion=$13, categoria_id=$14,
-                actualizado_en=now()
-          WHERE id=$15 AND activo = TRUE RETURNING id`,
-        [...filaValores, categoriaId, d.id],
-      );
-      if (r.rowCount === 0) throw new Error('NO_EXISTE');
-      return r.rows[0].id;
+
+      if (imagen) {
+        await db.query(
+          `INSERT INTO imagenes_producto (producto_id, tipo, datos) VALUES ($1, $2, $3)
+           ON CONFLICT (producto_id) DO UPDATE SET tipo = EXCLUDED.tipo, datos = EXCLUDED.datos, actualizado_en = now()`,
+          [productoId, imagen.tipo, imagen.datos],
+        );
+        // La versión es la hora en segundos: nunca se repite, así el navegador no muestra una foto vieja
+        await db.query(
+          `UPDATE productos SET imagen_version = GREATEST(COALESCE(imagen_version, 0) + 1, extract(epoch FROM now())::int)
+            WHERE id = $1`, [productoId],
+        );
+      } else if (quitarImagen) {
+        await db.query('DELETE FROM imagenes_producto WHERE producto_id = $1', [productoId]);
+        await db.query('UPDATE productos SET imagen_version = NULL WHERE id = $1', [productoId]);
+      }
+      return productoId;
     });
   } catch (e) {
-    if (e instanceof Error && e.message === 'NO_EXISTE') return fallar('Ese producto ya no existe.');
+    if (e instanceof Error && e.message === 'NO_EXISTE') {
+      return fallar('Este producto ya no existe: alguien lo quitó de la lista. Vuelve a Productos.');
+    }
     // Dos personas guardando el mismo código al mismo tiempo
     if (typeof e === 'object' && e && 'code' in e && e.code === '23505') {
-      return fallar('Ese código de barras ya está en uso.');
+      return fallar('Ese código de barras lo acaba de guardar otro producto. Revisa el código y vuelve a guardar.');
     }
     throw e;
   }
@@ -224,24 +307,33 @@ export async function guardarProducto(previo: EstadoProducto, form: FormData): P
   redirect(`/productos?guardado=${id}`);
 }
 
+/** Por qué no se pudo sumar mercancía (la página muestra el mensaje). */
+export type ErrorEntrada = 'numero' | 'negativo' | 'enteros' | 'cero' | 'grande';
+
 /** Sumar mercancía que llegó (no reemplaza el stock, lo aumenta). */
 export async function entradaMercancia(form: FormData): Promise<void> {
   await requerirAdmin();
   const id = Number(form.get('id'));
-  const cajas = Number(String(form.get('cajas') ?? '0').replace(',', '.') || 0);
-  const sueltas = Number(String(form.get('sueltas') ?? '0').replace(',', '.') || 0);
-  if (!Number.isInteger(id) || !Number.isFinite(cajas) || !Number.isFinite(sueltas) || cajas < 0 || sueltas < 0) {
-    redirect(`/productos/${id}?error=entrada`);
-  }
+  if (!Number.isInteger(id) || id <= 0) redirect('/productos');
   const p = await unaFila<{ unidades_por_caja: number | null; unidad_medida: string }>(
     'SELECT unidades_por_caja, unidad_medida FROM productos WHERE id = $1 AND activo = TRUE', [id],
   );
   if (!p) redirect('/productos');
-  const porCaja = p.unidades_por_caja ?? 0;
-  const total = Math.round((cajas * porCaja + sueltas) * 1000);
-  if (total <= 0 || total > 9_999_999_000 || (p.unidad_medida === 'UND' && (!Number.isInteger(cajas) || !Number.isInteger(sueltas)))) {
-    redirect(`/productos/${id}?error=entrada`);
-  }
+
+  const fallar = (motivo: ErrorEntrada): never => redirect(`/productos/${id}?error=${motivo}`);
+  const leerNumero = (campo: string) => {
+    const t = String(form.get(campo) ?? '').trim();
+    return t === '' ? 0 : aNumero(t);
+  };
+  const cajas = p.unidades_por_caja ? leerNumero('cajas') : 0;
+  const sueltas = leerNumero('sueltas');
+  if (!Number.isFinite(cajas) || !Number.isFinite(sueltas)) fallar('numero');
+  if (cajas < 0 || sueltas < 0) fallar('negativo');
+  if (!Number.isInteger(cajas) || (p.unidad_medida === 'UND' && !Number.isInteger(sueltas))) fallar('enteros');
+  const total = Math.round((cajas * (p.unidades_por_caja ?? 0) + sueltas) * 1000);
+  if (total <= 0) fallar('cero');
+  if (total > 9_999_999_000) fallar('grande');
+
   await consulta('UPDATE productos SET stock = stock + $2, actualizado_en = now() WHERE id = $1',
     [id, milesimasATexto(total)]);
   revalidatePath('/productos');

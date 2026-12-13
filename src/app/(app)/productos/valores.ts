@@ -1,9 +1,11 @@
 import { cajasYSueltas, centavosATexto, milesimasATexto, type UnidadMedida } from '@/lib/numeros';
 import type { Producto } from '@/lib/productos';
+import { urlImagen } from '@/lib/imagenes';
 
 /** Convierte un producto guardado en los textos que muestra el formulario. */
 export function valoresFormulario(p: Producto | null): Record<string, string> {
-  if (!p) return { unidadMedida: 'UND', vendePorUnidad: 'on', nombreEmpaque: 'caja', umbral: '5' };
+  // El aviso de pocas unidades queda vacío: si no se escribe, se usa 5 (o lo que haya, si hay menos)
+  if (!p) return { unidadMedida: 'UND', vendePorUnidad: 'on', nombreEmpaque: 'caja', umbral: '' };
   const conEmpaque = !!p.unidadesPorCaja;
   const v: Record<string, string> = {
     id: String(p.id),
@@ -22,6 +24,7 @@ export function valoresFormulario(p: Producto | null): Record<string, string> {
     costoEs: 'unidad',
     umbral: sinCeros(milesimasATexto(p.umbral)),
     descripcion: p.descripcion ?? '',
+    imagenUrl: urlImagen(p) ?? '',
   };
   if (conEmpaque) {
     const { cajas, sueltas } = cajasYSueltas(p.stock, p.unidadesPorCaja!);

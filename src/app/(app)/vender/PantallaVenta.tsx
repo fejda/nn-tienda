@@ -6,6 +6,7 @@ import { buscarParaVenta, registrarVenta } from './acciones';
 import type { LineaCarrito, MetodoPago, ProductoVenta } from './tipos';
 import { multiplicar, pesos, plural, stockLegible } from '@/lib/numeros';
 import { EscanerCodigo } from '@/components/EscanerCodigo';
+import { Miniatura } from '@/components/Miniatura';
 
 type Linea = LineaCarrito & { producto: ProductoVenta; texto: string };
 
@@ -89,8 +90,35 @@ export function PantallaVenta() {
   );
   const pagado = metodo === 'EFECTIVO' ? leerPesos(recibido) : total;
   const vueltas = Number.isNaN(pagado) ? NaN : pagado - total;
-  const cantidadesValidas = carrito.every((l) => !Number.isNaN(l.cantidad));
-  const listo = carrito.length > 0 && cantidadesValidas && !Number.isNaN(vueltas) && vueltas >= 0;
+  // Problemas que se ven antes de cobrar, con el producto y el motivo exactos
+  const problemas = useMemo(() => {
+    const lista: string[] = [];
+    const pedido = new Map<number, number>(); // unidades pedidas por producto
+    for (const l of carrito) {
+      const porPieza = l.producto.unidadMedida === 'UND' || l.presentacion === 'CAJA';
+      if (l.texto.trim() === '') lista.push(`Escribe la cantidad de "${l.producto.nombre}".`);
+      else if (Number.isNaN(l.cantidad)) {
+        lista.push(`La cantidad de "${l.producto.nombre}" no es válida: escribe un número mayor que 0 (escribiste ${l.texto}).`);
+      } else if (porPieza && l.cantidad % 1000 !== 0) {
+        lista.push(`"${l.producto.nombre}" va en números enteros (una botella, un paquete…); escribiste ${l.texto}.`);
+      } else {
+        const unidades = l.presentacion === 'CAJA' ? l.cantidad * (l.producto.unidadesPorCaja ?? 1) : l.cantidad;
+        pedido.set(l.productoId, (pedido.get(l.productoId) ?? 0) + unidades);
+      }
+    }
+    for (const [id, unidades] of pedido) {
+      const p = carrito.find((l) => l.productoId === id)!.producto;
+      if (unidades > p.stock) {
+        const legible = (m: number) => stockLegible(m, p.unidadMedida, p.unidadesPorCaja, p.nombreEmpaque);
+        lista.push(`No alcanza "${p.nombre}": la cuenta pide ${legible(unidades)} y solo hay ${legible(p.stock)}.`);
+      }
+    }
+    if (metodo === 'EFECTIVO' && recibido.trim() !== '' && Number.isNaN(pagado)) {
+      lista.push(`"${recibido}" no es un valor válido en Recibido. Escribe solo cifras, por ejemplo 20000.`);
+    }
+    return lista;
+  }, [carrito, metodo, recibido, pagado]);
+  const listo = carrito.length > 0 && problemas.length === 0 && !Number.isNaN(vueltas) && vueltas >= 0;
 
   function cambiarCantidad(i: number, t: string) {
     setCarrito((c) => c.map((l, j) => (j === i ? { ...l, texto: t, cantidad: leerCantidad(t) } : l)));
@@ -176,9 +204,12 @@ export function PantallaVenta() {
           )}
           {resultados.map((p) => (
             <div key={p.id} className="resultado">
-              <div>
-                <div className="nombre">{p.nombre}</div>
-                <div className="pequeno suave">Hay {stockLegible(p.stock, p.unidadMedida, p.unidadesPorCaja, p.nombreEmpaque)}</div>
+              <div className="con-foto">
+                <Miniatura producto={p} tamano={44} />
+                <div>
+                  <div className="nombre">{p.nombre}</div>
+                  <div className="pequeno suave">Hay {stockLegible(p.stock, p.unidadMedida, p.unidadesPorCaja, p.nombreEmpaque)}</div>
+                </div>
               </div>
               <div className="fila">
                 {p.vendePorUnidad && p.precioUnidad !== null && (
@@ -207,9 +238,12 @@ export function PantallaVenta() {
             : granel ? l.producto.unidadMedida.toLowerCase() : 'und';
           return (
             <div key={`${l.productoId}-${l.presentacion}`} className="linea">
-              <div>
-                <strong>{l.producto.nombre}</strong>
-                <div className="pequeno suave">{pesos(precioDe(l))} / {nombrePres}</div>
+              <div className="con-foto">
+                <Miniatura producto={l.producto} tamano={36} />
+                <div>
+                  <strong>{l.producto.nombre}</strong>
+                  <div className="pequeno suave">{pesos(precioDe(l))} / {nombrePres}</div>
+                </div>
               </div>
               <div className="num">{Number.isNaN(l.cantidad) ? '—' : pesos(multiplicar(precioDe(l), l.cantidad))}</div>
               <div className="controles">
@@ -219,7 +253,7 @@ export function PantallaVenta() {
                   onChange={(e) => cambiarCantidad(i, e.target.value)}
                   inputMode={granel ? 'decimal' : 'numeric'}
                   aria-label={`Cantidad de ${l.producto.nombre}`}
-                  aria-invalid={Number.isNaN(l.cantidad)}
+                  aria-invalid={Number.isNaN(l.cantidad) || ((!granel) && l.cantidad % 1000 !== 0)}
                 />
                 {!granel && <button type="button" className="secundario chico" aria-label="Uno más" onClick={() => sumar(i, 1)}>+</button>}
                 <span className="pequeno suave">{l.presentacion === 'CAJA' ? plural(l.producto.nombreEmpaque) : nombrePres}</span>
@@ -263,7 +297,14 @@ export function PantallaVenta() {
             <input id="cliente" value={cliente} onChange={(e) => setCliente(e.target.value)} maxLength={120} />
 
             {error && <p className="mensaje error" role="alert" style={{ marginTop: '1rem' }}>{error}</p>}
-            {!cantidadesValidas && <p className="error-campo">Revisa las cantidades.</p>}
+            {problemas.length > 0 && (
+              <ul className="error-campo" role="alert" style={{ paddingLeft: '1.1rem' }}>
+                {problemas.map((m) => <li key={m}>{m}</li>)}
+              </ul>
+            )}
+            {problemas.length === 0 && metodo === 'EFECTIVO' && recibido.trim() === '' && (
+              <p className="ayuda">Escribe cuánto te pagaron, o toca «Exacto».</p>
+            )}
             <div className="acciones-form">
               <button type="button" className="grande" disabled={!listo || guardando} onClick={cobrar}>
                 {guardando ? 'Guardando…' : `Cobrar ${pesos(total)}`}

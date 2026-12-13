@@ -6,10 +6,20 @@ import { listarCategorias, productoPorId } from '@/lib/productos';
 import { pesos, plural, stockLegible } from '@/lib/numeros';
 import { FormularioProducto } from '../FormularioProducto';
 import { valoresFormulario } from '../valores';
-import { desactivarProducto, entradaMercancia } from '../acciones';
+import { desactivarProducto, entradaMercancia, type ErrorEntrada } from '../acciones';
+import { urlImagen } from '@/lib/imagenes';
 import { BotonConfirmar } from '@/components/BotonConfirmar';
 
 export const metadata: Metadata = { title: 'Producto' };
+
+/** Mensaje claro para cada problema al sumar mercancía. */
+const ERRORES_ENTRADA: Record<ErrorEntrada, string> = {
+  numero: 'No se sumó nada: escribe solo cifras en las cantidades que llegaron (por ejemplo 12).',
+  negativo: 'No se sumó nada: las cantidades que llegaron no pueden ser negativas. Para corregir el inventario, edita la cantidad disponible abajo.',
+  enteros: 'No se sumó nada: los empaques y las unidades van en números enteros (sin coma).',
+  cero: 'No se sumó nada: escribe cuántos llegaron; las cantidades están en 0 o vacías.',
+  grande: 'No se sumó nada: la cantidad es demasiado grande. Revisa que no sobren ceros.',
+};
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | undefined>> };
 
@@ -23,6 +33,8 @@ export default async function PaginaProducto({ params, searchParams }: Props) {
   if (!p || !p.activo) notFound();
 
   const existencias = stockLegible(p.stock, p.unidadMedida, p.unidadesPorCaja, p.nombreEmpaque);
+  const foto = urlImagen(p);
+  const errorEntrada = sp.error && sp.error in ERRORES_ENTRADA ? ERRORES_ENTRADA[sp.error as ErrorEntrada] : null;
 
   // El cajero solo puede ver los datos
   if (usuario.rol !== 'ADMIN') {
@@ -30,6 +42,7 @@ export default async function PaginaProducto({ params, searchParams }: Props) {
       <div className="contenido-angosto">
         <h1>{p.nombre}</h1>
         <div className="panel">
+          {foto && <img className="foto-producto" src={foto} alt={`Foto de ${p.nombre}`} />}
           {p.vendePorUnidad && p.precioUnidad !== null && <p>Precio por unidad: <strong>{pesos(p.precioUnidad)}</strong></p>}
           {p.unidadesPorCaja && p.precioCaja !== null && (
             <p>Precio por {p.nombreEmpaque} de {p.unidadesPorCaja}: <strong>{pesos(p.precioCaja)}</strong></p>
@@ -49,7 +62,7 @@ export default async function PaginaProducto({ params, searchParams }: Props) {
     <div className="contenido-angosto">
       <h1>{p.nombre}</h1>
       {sp.entrada === 'ok' && <p className="mensaje ok">Mercancía sumada. Ahora hay {existencias}.</p>}
-      {sp.error === 'entrada' && <p className="mensaje error">Revisa las cantidades de la mercancía que llegó.</p>}
+      {errorEntrada && <p className="mensaje error" role="alert">{errorEntrada}</p>}
 
       <form action={entradaMercancia} className="panel">
         <h2>Llegó mercancía</h2>

@@ -4,6 +4,7 @@ import { requerirUsuario } from '@/lib/auth';
 import { buscarProductos, estaAgotado, listarCategorias, stockBajo, type FiltroStock } from '@/lib/productos';
 import { pesos, stockLegible } from '@/lib/numeros';
 import { BotonImprimir } from '@/components/BotonImprimir';
+import { Miniatura } from '@/components/Miniatura';
 
 export const metadata: Metadata = { title: 'Productos' };
 
@@ -64,10 +65,15 @@ export default async function PaginaProductos({ searchParams }: Props) {
                 return (
                   <tr key={p.id}>
                     <td>
-                      <strong>{p.nombre}</strong>
-                      <div className="pequeno suave">
-                        {p.categoria ?? 'Sin categoría'}
-                        {p.codigoBarras ? ` · ${p.codigoBarras}` : ''}
+                      <div className="con-foto">
+                        <Miniatura producto={p} />
+                        <div>
+                          <strong>{p.nombre}</strong>
+                          <div className="pequeno suave">
+                            {p.categoria ?? 'Sin categoría'}
+                            {p.codigoBarras ? ` · ${p.codigoBarras}` : ''}
+                          </div>
+                        </div>
                       </div>
                     </td>
                     <td data-titulo="Precio">

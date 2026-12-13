@@ -24,6 +24,8 @@ export type Producto = {
   umbral: number;                  // milésimas de unidad
   descripcion: string | null;
   activo: boolean;
+  /** null si no tiene foto; cambia con cada foto nueva */
+  imagenVersion: number | null;
 };
 
 type FilaProducto = {
@@ -32,12 +34,14 @@ type FilaProducto = {
   precio_unidad: string | null; costo_unidad: string; nombre_empaque: string;
   unidades_por_caja: number | null; precio_caja: string | null; codigo_barras_caja: string | null;
   stock: string; umbral_stock_bajo: string; descripcion: string | null; activo: boolean;
+  imagen_version: number | null;
 };
 
 const SELECT_PRODUCTO = `
   SELECT p.id, p.nombre, p.categoria_id, c.nombre AS categoria, p.codigo_barras, p.unidad_medida,
          p.vende_por_unidad, p.precio_unidad, p.costo_unidad, p.nombre_empaque, p.unidades_por_caja,
-         p.precio_caja, p.codigo_barras_caja, p.stock, p.umbral_stock_bajo, p.descripcion, p.activo
+         p.precio_caja, p.codigo_barras_caja, p.stock, p.umbral_stock_bajo, p.descripcion, p.activo,
+         p.imagen_version
     FROM productos p LEFT JOIN categorias c ON c.id = p.categoria_id`;
 
 export function aProducto(f: FilaProducto): Producto {
@@ -59,6 +63,7 @@ export function aProducto(f: FilaProducto): Producto {
     umbral: aMilesimas(f.umbral_stock_bajo),
     descripcion: f.descripcion,
     activo: f.activo,
+    imagenVersion: f.imagen_version,
   };
 }
 

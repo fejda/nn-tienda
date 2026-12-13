@@ -66,10 +66,10 @@ Antes de subir cambios: `npm test` y `npm run typecheck`.
 
 ## Publicar en Vercel
 
-1. En [Neon](https://neon.tech) crea un proyecto y copia la cadena de conexión (`postgresql://…?sslmode=require`).
-2. En tu PC, con esa cadena en `.env.local`, corre `npm run db:setup` y `npm run crear-admin -- …`.
-3. En [Vercel](https://vercel.com) importa el repositorio de GitHub.
-4. En **Settings → Environment Variables** agrega `DATABASE_URL`, `SESSION_SECRET` (uno nuevo, distinto al de tu PC) y `TIENDA_ZONA_HORARIA=America/Bogota`.
-5. Despliega. Cada vez que subas cambios a `main`, Vercel publica la nueva versión sola.
+1. En [Vercel](https://vercel.com) importa el repositorio de GitHub.
+2. En el proyecto, pestaña **Storage**, crea una base **Neon** en plan gratis y conéctala al proyecto. Vercel agrega `DATABASE_URL` solo.
+3. En **Settings → Environment Variables** agrega `SESSION_SECRET` (uno nuevo, distinto al de tu PC), `TIENDA_ZONA_HORARIA=America/Bogota` y `CODIGO_PRIMER_USO` (un texto largo y aleatorio).
+4. Despliega. En cada despliegue se crean o actualizan las tablas solas (`vercel.json` corre `scripts/setup-db.mjs` antes de construir).
+5. Abre la dirección de la tienda: como aún no hay usuarios, te lleva a **Primer uso**, donde escribes el `CODIGO_PRIMER_USO` y creas tu administrador. Después esa página deja de funcionar.
 
 Nunca subas `.env.local` a GitHub: ya está en `.gitignore`.

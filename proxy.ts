@@ -7,7 +7,7 @@ import { jwtVerify } from 'jose';
  * se hace después en cada página y acción con requerirUsuario/requerirAdmin.
  */
 
-const RUTAS_PUBLICAS = ['/login'];
+const RUTAS_PUBLICAS = ['/login', '/primer-uso'];
 
 export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;

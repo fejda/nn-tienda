@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { guardarProducto, type EstadoProducto } from './acciones';
 import { EscanerCodigo } from '@/components/EscanerCodigo';
 import { SelectorImagen } from '@/components/SelectorImagen';
+import { BuscadorCatalogo } from '@/components/BuscadorCatalogo';
+import type { SugerenciaCatalogo } from '@/lib/catalogo';
 
 type Props = {
   inicial: Record<string, string>; // valores iniciales (vacío si es nuevo)
@@ -13,9 +15,13 @@ type Props = {
 
 export function FormularioProducto({ inicial, categorias }: Props) {
   const [estado, accion, guardando] = useActionState<EstadoProducto, FormData>(guardarProducto, {});
+  // Lo que llenó el catálogo (vale solo mientras no se haya vuelto a enviar el formulario)
+  const [relleno, setRelleno] = useState<{ intento: number; version: number; valores: Record<string, string> } | null>(null);
+  const llenado = relleno && relleno.intento === (estado.intento ?? 0) ? relleno.valores : null;
   // Si hubo errores, se muestra lo que la persona escribió; si no, los valores iniciales
-  const v = (campo: string) => estado.valores?.[campo] ?? inicial[campo] ?? '';
-  const marcado = (campo: string) => (estado.valores ? estado.valores[campo] === 'on' : inicial[campo] === 'on');
+  const v = (campo: string) => llenado?.[campo] ?? estado.valores?.[campo] ?? inicial[campo] ?? '';
+  const marcado = (campo: string) =>
+    llenado ? llenado[campo] === 'on' : estado.valores ? estado.valores[campo] === 'on' : inicial[campo] === 'on';
   const err = (campo: string) => estado.errores?.[campo];
   // Marca el campo con error (para lectores de pantalla y para llevar el cursor al primero)
   const marca = (campo: string) => (err(campo) ? { 'aria-invalid': true as const } : {});
@@ -38,7 +44,48 @@ export function FormularioProducto({ inicial, categorias }: Props) {
   const [categoria, setCategoria] = useState(v('categoriaId'));
   const [empaque, setEmpaque] = useState(v('nombreEmpaque') || 'caja');
   const [escaneando, setEscaneando] = useState<null | 'codigoBarras' | 'codigoBarrasCaja'>(null);
+  const [codigoEscaneado, setCodigoEscaneado] = useState<string | undefined>(undefined);
+  const [verDrogueria, setVerDrogueria] = useState(
+    !!(v('laboratorio') || v('registroSanitario') || v('principioActivo') || v('cum') || marcado('requiereFormula')),
+  );
+  const esNuevo = !inicial.id;
 
+  /** Llena el formulario con lo elegido en el catálogo, sin borrar lo que ya se había escrito. */
+  function usarCatalogo(s: SugerenciaCatalogo) {
+    const form = formulario.current;
+    if (!form) return;
+    const actuales: Record<string, string> = {};
+    for (const [k, valor] of new FormData(form).entries()) if (typeof valor === 'string') actuales[k] = valor;
+    // Las casillas sin marcar no vienen en el FormData
+    for (const k of ['vendePorUnidad', 'tieneEmpaque', 'requiereFormula']) actuales[k] = actuales[k] === 'on' ? 'on' : '';
+    const n: Record<string, string> = { ...actuales, nombre: s.nombre };
+    if (s.codigoBarras) n.codigoBarras = s.codigoBarras;
+    if (s.laboratorio) n.laboratorio = s.laboratorio;
+    if (s.registroSanitario) n.registroSanitario = s.registroSanitario;
+    if (s.principioActivo) n.principioActivo = s.principioActivo;
+    if (s.formaFarmaceutica) n.formaFarmaceutica = s.formaFarmaceutica;
+    if (s.cum) n.cum = s.cum;
+    if (s.presentacion && !actuales.descripcion) n.descripcion = s.presentacion.slice(0, 2000);
+    if (s.imagenUrl && !inicial.imagenUrl) n.imagenCatalogo = s.imagenUrl;
+    n.unidadMedida = 'UND';
+    if (s.unidadesPorEmpaque && s.nombreEmpaque) {
+      n.tieneEmpaque = 'on';
+      n.nombreEmpaque = s.nombreEmpaque;
+      n.unidadesPorCaja = String(s.unidadesPorEmpaque);
+      setTieneEmpaque(true);
+      setEmpaque(s.nombreEmpaque);
+    }
+    // Categoría: la que ya existe con ese nombre, o una nueva
+    if (s.categoria && !actuales.categoriaId) {
+      const existe = categorias.find((c) => c.nombre.toLowerCase() === s.categoria!.toLowerCase());
+      n.categoriaId = existe ? String(existe.id) : 'nueva';
+      if (!existe) n.categoriaNueva = s.categoria;
+      setCategoria(n.categoriaId);
+    }
+    setUnidad('UND');
+    if (s.fuente === 'INVIMA') setVerDrogueria(true);
+    setRelleno((r) => ({ intento: estado.intento ?? 0, version: (r?.version ?? 0) + 1, valores: n }));
+  }
   const porPieza = unidad === 'UND';
   const esLitros = unidad === 'L'; // solo productos viejos: los líquidos ahora se venden por botella
   const conEmpaque = tieneEmpaque && porPieza;
@@ -47,12 +94,23 @@ export function FormularioProducto({ inicial, categorias }: Props) {
     const input = document.getElementById(campo) as HTMLInputElement | null;
     if (input) input.value = valor;
     setEscaneando(null);
+    // Producto nuevo sin nombre: se busca ese código en el catálogo
+    const nombre = document.getElementById('nombre') as HTMLInputElement | null;
+    if (esNuevo && campo === 'codigoBarras' && nombre && !nombre.value.trim()) setCodigoEscaneado(valor);
   }
 
   return (
-    <form ref={formulario} action={accion} key={estado.intento ?? 0} className="panel" noValidate>
+    <form ref={formulario} action={accion} key={`${estado.intento ?? 0}-${llenado ? relleno!.version : 0}`} className="panel" noValidate>
       {estado.general && <p className="mensaje error" role="alert">{estado.general}</p>}
       <input type="hidden" name="id" value={v('id')} />
+      <input type="hidden" name="imagenCatalogo" value={v('imagenCatalogo')} />
+
+      {esNuevo && <BuscadorCatalogo alElegir={usarCatalogo} codigoInicial={codigoEscaneado} />}
+      {llenado && (
+        <p className="mensaje ok" role="status">
+          Llené los datos con el catálogo. Revisa el nombre y escribe el precio y la cantidad que tienes.
+        </p>
+      )}
 
       <fieldset>
         <legend>Datos del producto</legend>
@@ -107,7 +165,54 @@ export function FormularioProducto({ inicial, categorias }: Props) {
         <textarea id="descripcion" name="descripcion" defaultValue={v('descripcion')} rows={2} maxLength={2000} {...marca('descripcion')} />
         {err('descripcion') && <p className="error-campo">{err('descripcion')}</p>}
 
-        <SelectorImagen actual={v('imagenUrl') || null} error={err('imagen')} perdida={v('imagenPerdida') === '1'} />
+        <SelectorImagen actual={v('imagenUrl') || v('imagenCatalogo') || null} error={err('imagen')} perdida={v('imagenPerdida') === '1'} />
+        {v('imagenCatalogo') && !v('imagenUrl') && <p className="ayuda">Se guardará la foto del catálogo, salvo que elijas otra.</p>}
+      </fieldset>
+
+      <fieldset>
+        <legend>Datos de droguería (opcional)</legend>
+        {!verDrogueria ? (
+          <button type="button" className="secundario chico" onClick={() => setVerDrogueria(true)}>
+            Agregar laboratorio, registro INVIMA, principio activo…
+          </button>
+        ) : (
+          <>
+            <div className="rejilla-2">
+              <div>
+                <label htmlFor="laboratorio">Laboratorio o marca</label>
+                <input id="laboratorio" name="laboratorio" defaultValue={v('laboratorio')} maxLength={150} {...marca('laboratorio')} />
+                {err('laboratorio') && <p className="error-campo">{err('laboratorio')}</p>}
+              </div>
+              <div>
+                <label htmlFor="registroSanitario">Registro sanitario (INVIMA)</label>
+                <input id="registroSanitario" name="registroSanitario" defaultValue={v('registroSanitario')} maxLength={60}
+                       placeholder="Ej.: INVIMA 2023M-015015-R3" {...marca('registroSanitario')} />
+                {err('registroSanitario') && <p className="error-campo">{err('registroSanitario')}</p>}
+              </div>
+              <div>
+                <label htmlFor="principioActivo">Principio activo y concentración</label>
+                <input id="principioActivo" name="principioActivo" defaultValue={v('principioActivo')} maxLength={300}
+                       placeholder="Ej.: Acetaminofén 500 mg" {...marca('principioActivo')} />
+                {err('principioActivo') && <p className="error-campo">{err('principioActivo')}</p>}
+              </div>
+              <div>
+                <label htmlFor="formaFarmaceutica">Forma farmacéutica</label>
+                <input id="formaFarmaceutica" name="formaFarmaceutica" defaultValue={v('formaFarmaceutica')} maxLength={100}
+                       placeholder="Ej.: Tableta, jarabe, crema" {...marca('formaFarmaceutica')} />
+                {err('formaFarmaceutica') && <p className="error-campo">{err('formaFarmaceutica')}</p>}
+              </div>
+              <div>
+                <label htmlFor="cum">CUM (código único de medicamento)</label>
+                <input id="cum" name="cum" defaultValue={v('cum')} maxLength={30} {...marca('cum')} />
+                {err('cum') && <p className="error-campo">{err('cum')}</p>}
+              </div>
+            </div>
+            <label className="check">
+              <input type="checkbox" name="requiereFormula" defaultChecked={marcado('requiereFormula')} />
+              Se vende solo con fórmula médica (aparece un aviso al venderlo)
+            </label>
+          </>
+        )}
       </fieldset>
 
       <fieldset>

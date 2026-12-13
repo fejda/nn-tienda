@@ -17,6 +17,8 @@ const ITEMS: Item[] = [
   { href: '/vender', texto: 'Vender', icono: i('M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.6L21 8H6M10 21h.01M17 21h.01') },
   { href: '/productos', texto: 'Productos', icono: i('M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8') },
   { href: '/cuentas', texto: 'Cuentas', icono: i('M6 2h9l5 5v15H6zM14 2v6h6M9 13h6M9 17h6') },
+  { href: '/compras', texto: 'Compras', icono: i('M3 7h13v10H3zM16 10h4l1 3v4h-5M7 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM17 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4z'), soloAdmin: true, clase: 'solo-pc' },
+  { href: '/vencimientos', texto: 'Vencimientos', icono: i('M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2'), clase: 'solo-pc' },
   { href: '/cierre', texto: 'Cierre de caja', icono: i('M4 6h16v12H4zM4 10h16M8 15h2'), soloAdmin: true, clase: 'solo-pc' },
   { href: '/usuarios', texto: 'Usuarios', icono: i('M16 21v-2a4 4 0 0 0-8 0v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z'), soloAdmin: true, clase: 'solo-pc' },
   { href: '/ajustes', texto: 'Datos de la tienda', icono: i('M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.8 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.8-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3 14H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10 3V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.8 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1A1.7 1.7 0 0 0 21 10h.1a2 2 0 1 1 0 4H21a1.7 1.7 0 0 0-1.6 1z'), soloAdmin: true, clase: 'solo-pc' },

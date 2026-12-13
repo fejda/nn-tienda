@@ -6,7 +6,9 @@ const esDesarrollo = process.env.NODE_ENV !== 'production';
 // CSP: solo se cargan scripts, estilos e imágenes de este mismo sitio.
 const csp = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${esDesarrollo ? " 'unsafe-eval'" : ''}`,
+  // 'wasm-unsafe-eval': para leer fotos de facturas en el navegador (tesseract.js, servido desde este sitio)
+  `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${esDesarrollo ? " 'unsafe-eval'" : ''}`,
+  "worker-src 'self' blob:",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "font-src 'self'",

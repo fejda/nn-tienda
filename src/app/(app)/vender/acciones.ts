@@ -10,6 +10,7 @@ import {
   type UnidadMedida,
 } from '@/lib/numeros';
 import { buscarProductos, estaAgotado } from '@/lib/productos';
+import { descontarLotes, proximoVencimiento } from '@/lib/lotes';
 import type { ProductoVenta, ResultadoVenta } from './tipos';
 
 /** Busca para la pantalla de venta. Si el texto es un código exacto, devuelve solo ese. */
@@ -17,10 +18,14 @@ export async function buscarParaVenta(texto: string): Promise<ProductoVenta[]> {
   await requerirUsuario();
   const t = String(texto ?? '').trim().slice(0, 100);
   if (!t) return [];
-  const productos = await buscarProductos({ texto: t, limite: 20 });
+  const productos = (await buscarProductos({ texto: t, limite: 20 })).filter((p) => !estaAgotado(p));
+  const vence = await proximoVencimiento(productos.map((p) => p.id));
+  const hoy = hoyTienda();
   return productos
-    .filter((p) => !estaAgotado(p))
     .map((p) => ({
+      requiereFormula: p.requiereFormula,
+      venceProximo: vence.get(p.id) ?? null,
+      loteVencido: (vence.get(p.id) ?? '9999') < hoy,
       id: p.id,
       nombre: p.nombre,
       unidadMedida: p.unidadMedida,
@@ -49,6 +54,8 @@ const esquemaVenta = z.object({
   montoPagado: z.number('Escribe cuánto te pagaron.').int().min(0, 'El dinero recibido no puede ser negativo.')
     .max(99_999_999_999, 'El dinero recibido es demasiado alto. Revisa que no sobren ceros.'), // centavos
   cliente: z.string().trim().max(120, 'El nombre del cliente es muy largo (máximo 120 caracteres).'),
+  clienteDocumento: z.string().trim().max(30, 'El documento del cliente es muy largo (máximo 30 caracteres).')
+    .regex(/^[0-9A-Za-z .-]*$/, 'El documento del cliente solo puede tener números, letras, puntos y guiones.').default(''),
 });
 
 type FilaBloqueada = {
@@ -68,7 +75,7 @@ export async function registrarVenta(datos: unknown): Promise<ResultadoVenta> {
   const usuario = await requerirUsuario();
   const r = esquemaVenta.safeParse(datos);
   if (!r.success) return { ok: false, error: r.error.issues[0]?.message ?? 'Datos de la venta no válidos' };
-  const { lineas, metodoPago, montoPagado, cliente } = r.data;
+  const { lineas, metodoPago, montoPagado, cliente, clienteDocumento } = r.data;
   const fecha = hoyTienda();
 
   try {
@@ -156,10 +163,10 @@ export async function registrarVenta(datos: unknown): Promise<ResultadoVenta> {
       const vueltas = pagado - total;
 
       const venta = await db.query<{ id: number }>(
-        `INSERT INTO ventas (fecha, usuario_id, total, metodo_pago, monto_pagado, vueltas, cliente)
-         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+        `INSERT INTO ventas (fecha, usuario_id, total, metodo_pago, monto_pagado, vueltas, cliente, cliente_documento)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
         [fecha, usuario.id, centavosATexto(total), metodoPago, centavosATexto(pagado), centavosATexto(vueltas),
-          cliente || null],
+          cliente || null, clienteDocumento || null],
       );
       const ventaId = Number(venta.rows[0].id);
 
@@ -175,12 +182,15 @@ export async function registrarVenta(datos: unknown): Promise<ResultadoVenta> {
       for (const [id, unidades] of descuento) {
         await db.query('UPDATE productos SET stock = stock - $2, actualizado_en = now() WHERE id = $1',
           [id, milesimasATexto(unidades)]);
+        // Sale primero el lote que vence antes
+        await descontarLotes(db, ventaId, id, unidades);
       }
       return { ventaId, total, vueltas };
     });
 
     revalidatePath('/productos');
     revalidatePath('/cuentas');
+    revalidatePath('/vencimientos');
     revalidatePath('/');
     return { ok: true, ...resultado };
   } catch (e) {

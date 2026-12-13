@@ -10,6 +10,9 @@ import {
 } from '@/lib/numeros';
 import { detectarTipoImagen, MAX_BYTES_IMAGEN, tamanoLegible } from '@/lib/imagenes';
 import { productoPorId } from '@/lib/productos';
+import { esFechaValida } from '@/lib/fechas';
+import { ajustarLotesAlStock } from '@/lib/lotes';
+import { descargarImagenCatalogo } from '@/lib/catalogo';
 import { aNumero, citar, leerCantidad, leerDinero, mayuscula, resumenErrores } from './campos';
 
 /** Lo que devuelve el formulario si algo está mal: errores por campo y lo que se escribió. */
@@ -53,6 +56,12 @@ const esquemaBase = z.object({
   vendePorUnidad: z.boolean(),
   tieneEmpaque: z.boolean(),
   descripcion: textoOpcional(2000, 'las notas'),
+  laboratorio: textoOpcional(150, 'el laboratorio o marca'),
+  registroSanitario: textoOpcional(60, 'el registro sanitario'),
+  principioActivo: textoOpcional(300, 'el principio activo'),
+  formaFarmaceutica: textoOpcional(100, 'la forma farmacéutica'),
+  cum: textoOpcional(30, 'el CUM'),
+  requiereFormula: z.boolean(),
 });
 
 function leer(form: FormData, campo: string): string {
@@ -89,6 +98,11 @@ export async function guardarProducto(previo: EstadoProducto, form: FormData): P
     }
   }
   const quitarImagen = form.get('quitarImagen') === 'on';
+  // Foto elegida del catálogo (Open Food/Beauty Facts): se descarga aquí, solo de esos sitios
+  const imagenCatalogo = leer(form, 'imagenCatalogo');
+  if (!imagen && !eligioFoto && !quitarImagen && imagenCatalogo) {
+    imagen = await descargarImagenCatalogo(imagenCatalogo);
+  }
 
   const fallar = (general?: string): EstadoProducto => ({
     errores,
@@ -108,6 +122,12 @@ export async function guardarProducto(previo: EstadoProducto, form: FormData): P
     vendePorUnidad: form.get('vendePorUnidad') === 'on',
     tieneEmpaque: form.get('tieneEmpaque') === 'on',
     descripcion: leer(form, 'descripcion'),
+    laboratorio: leer(form, 'laboratorio'),
+    registroSanitario: leer(form, 'registroSanitario'),
+    principioActivo: leer(form, 'principioActivo'),
+    formaFarmaceutica: leer(form, 'formaFarmaceutica'),
+    cum: leer(form, 'cum'),
+    requiereFormula: form.get('requiereFormula') === 'on',
   });
   if (!base.success) {
     for (const issue of base.error.issues) errores[String(issue.path[0])] ??= issue.message;
@@ -237,6 +257,7 @@ export async function guardarProducto(previo: EstadoProducto, form: FormData): P
     nombreEmpaque, unidadesPorCaja, precioCaja === null ? null : centavosATexto(precioCaja), codigoCaja,
     milesimasATexto(stock), milesimasATexto(umbral), d.descripcion,
   ];
+  const datosDrogueria = [d.laboratorio, d.registroSanitario, d.principioActivo, d.formaFarmaceutica, d.cum, d.requiereFormula];
 
   let id: number;
   try {
@@ -257,9 +278,11 @@ export async function guardarProducto(previo: EstadoProducto, form: FormData): P
         const r = await db.query<{ id: number }>(
           `INSERT INTO productos (nombre, codigo_barras, unidad_medida, vende_por_unidad, precio_unidad,
                                   costo_unidad, nombre_empaque, unidades_por_caja, precio_caja,
-                                  codigo_barras_caja, stock, umbral_stock_bajo, descripcion, categoria_id)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
-          [...filaValores, categoriaId],
+                                  codigo_barras_caja, stock, umbral_stock_bajo, descripcion, categoria_id,
+                                  laboratorio, registro_sanitario, principio_activo, forma_farmaceutica, cum,
+                                  requiere_formula)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING id`,
+          [...filaValores, categoriaId, ...datosDrogueria],
         );
         productoId = Number(r.rows[0].id);
       } else {
@@ -267,13 +290,17 @@ export async function guardarProducto(previo: EstadoProducto, form: FormData): P
           `UPDATE productos SET nombre=$1, codigo_barras=$2, unidad_medida=$3, vende_por_unidad=$4,
                   precio_unidad=$5, costo_unidad=$6, nombre_empaque=$7, unidades_por_caja=$8, precio_caja=$9,
                   codigo_barras_caja=$10, stock=$11, umbral_stock_bajo=$12, descripcion=$13, categoria_id=$14,
-                  actualizado_en=now()
-            WHERE id=$15 AND activo = TRUE RETURNING id`,
-          [...filaValores, categoriaId, d.id],
+                  laboratorio=$15, registro_sanitario=$16, principio_activo=$17, forma_farmaceutica=$18, cum=$19,
+                  requiere_formula=$20, actualizado_en=now()
+            WHERE id=$21 AND activo = TRUE RETURNING id`,
+          [...filaValores, categoriaId, ...datosDrogueria, d.id],
         );
         if (r.rowCount === 0) throw new Error('NO_EXISTE');
         productoId = Number(r.rows[0].id);
       }
+
+      // Si se corrigió el inventario a la baja, los lotes no pueden sumar más de lo que hay
+      if (d.id !== null) await ajustarLotesAlStock(db, productoId);
 
       if (imagen) {
         await db.query(
@@ -308,9 +335,9 @@ export async function guardarProducto(previo: EstadoProducto, form: FormData): P
 }
 
 /** Por qué no se pudo sumar mercancía (la página muestra el mensaje). */
-export type ErrorEntrada = 'numero' | 'negativo' | 'enteros' | 'cero' | 'grande';
+export type ErrorEntrada = 'numero' | 'negativo' | 'enteros' | 'cero' | 'grande' | 'lote' | 'fecha';
 
-/** Sumar mercancía que llegó (no reemplaza el stock, lo aumenta). */
+/** Sumar mercancía que llegó (no reemplaza el stock, lo aumenta). Puede traer lote y vencimiento. */
 export async function entradaMercancia(form: FormData): Promise<void> {
   await requerirAdmin();
   const id = Number(form.get('id'));
@@ -334,9 +361,24 @@ export async function entradaMercancia(form: FormData): Promise<void> {
   if (total <= 0) fallar('cero');
   if (total > 9_999_999_000) fallar('grande');
 
-  await consulta('UPDATE productos SET stock = stock + $2, actualizado_en = now() WHERE id = $1',
-    [id, milesimasATexto(total)]);
+  const lote = String(form.get('lote') ?? '').trim();
+  const vence = String(form.get('vencimiento') ?? '').trim();
+  if (lote.length > 60) fallar('lote');
+  if (vence && (!esFechaValida(vence) || vence < '2000-01-01' || vence > '2100-12-31')) fallar('fecha');
+
+  await transaccion(async (db) => {
+    await db.query('UPDATE productos SET stock = stock + $2, actualizado_en = now() WHERE id = $1',
+      [id, milesimasATexto(total)]);
+    if (lote || vence) {
+      await db.query(
+        `INSERT INTO lotes (producto_id, codigo, vencimiento, cantidad_inicial, cantidad)
+         VALUES ($1, $2, $3, $4, $4)`,
+        [id, lote || null, vence || null, milesimasATexto(total)],
+      );
+    }
+  });
   revalidatePath('/productos');
+  revalidatePath('/vencimientos');
   redirect(`/productos/${id}?entrada=ok`);
 }
 

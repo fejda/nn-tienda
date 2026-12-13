@@ -1,0 +1,223 @@
+import 'server-only';
+
+/**
+ * Catálogo de productos para no llenar todo a mano.
+ *
+ * Fuentes (gratis, públicas, sin claves):
+ *   1. INVIMA – "Código Único de Medicamentos (CUM) vigentes", en datos.gov.co (datos abiertos de Colombia).
+ *      Todos los medicamentos con registro sanitario vigente en Colombia: nombre, laboratorio,
+ *      registro INVIMA, principio activo, forma farmacéutica y presentación.
+ *      https://www.datos.gov.co/resource/i7cb-raxc.json  (API Socrata)
+ *   2. Open Food Facts, Open Beauty Facts y Open Products Facts: millones de productos con código de
+ *      barras (comida, aseo, cosméticos, artículos varios), incluidos muchos de Colombia.
+ *
+ * Si hay muchas consultas, datos.gov.co pide un "app token" gratis: se pone en la variable
+ * de entorno SOCRATA_APP_TOKEN (opcional).
+ */
+
+export type FuenteCatalogo = 'INVIMA' | 'Open Food Facts' | 'Open Beauty Facts' | 'Open Products Facts';
+
+export type SugerenciaCatalogo = {
+  id: string;
+  fuente: FuenteCatalogo;
+  nombre: string;
+  laboratorio: string | null;
+  registroSanitario: string | null;
+  principioActivo: string | null;
+  formaFarmaceutica: string | null;
+  cum: string | null;
+  presentacion: string | null;
+  nombreEmpaque: string | null;
+  unidadesPorEmpaque: number | null;
+  codigoBarras: string | null;
+  imagenUrl: string | null;
+  categoria: string | null;
+};
+
+const CUM_URL = 'https://www.datos.gov.co/resource/i7cb-raxc.json';
+const UA = 'nn-tienda/1.0 (punto de venta)';
+export { nombreBonito } from './nombres';
+import { nombreBonito } from './nombres';
+
+type FilaCum = {
+  expediente?: string; producto?: string; titular?: string; registrosanitario?: string; estadoregistro?: string;
+  consecutivocum?: string; cantidadcum?: string; descripcioncomercial?: string; estadocum?: string; unidad?: string;
+  formafarmaceutica?: string; principioactivo?: string; cantidad?: string; unidadmedida?: string;
+  viaadministracion?: string; atc?: string;
+};
+
+/** Quita tildes y deja solo letras, números y espacios (para armar la consulta sin riesgos). */
+function limpiarPalabras(texto: string): string[] {
+  return texto
+    .normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9 ]/g, ' ')
+    .split(/\s+/)
+    .filter((p) => p.length >= 2)
+    .slice(0, 4);
+}
+
+const bonito = (t: string | undefined) => (t ?? '').replace(/\s+/g, ' ').replace(/[.\s]+$/, '').trim();
+
+/** Primera palabra de la presentación: "CAJA PLEGADIZA POR 20 TABLETAS" -> "caja" */
+function empaqueDe(desc: string): string | null {
+  const m = desc.toLowerCase().match(/\b(caja|frasco|sobre|blister|blíster|tubo|ampolla|bolsa|vial|jeringa|tarro|envase|estuche|pote)\b/);
+  if (!m) return null;
+  return m[1] === 'blister' ? 'blíster' : m[1];
+}
+
+async function pedirJson<T>(url: string, ms = 7000, encabezados: Record<string, string> = {}): Promise<T | null> {
+  try {
+    const r = await fetch(url, {
+      headers: { 'User-Agent': UA, Accept: 'application/json', ...encabezados },
+      signal: AbortSignal.timeout(ms),
+      next: { revalidate: 86_400 }, // un día: los registros no cambian a cada rato
+    });
+    if (!r.ok) return null;
+    return (await r.json()) as T;
+  } catch {
+    return null;
+  }
+}
+
+/** Medicamentos vigentes del INVIMA que coinciden con el texto (nombre, principio activo o laboratorio). */
+export async function buscarMedicamentos(texto: string): Promise<SugerenciaCatalogo[] | null> {
+  const palabras = limpiarPalabras(texto);
+  if (palabras.length === 0) return [];
+  // Cada palabra debe aparecer en el nombre, el principio activo o el laboratorio.
+  // Las palabras solo tienen A-Z, 0-9 y espacios (ver limpiarPalabras), así que no hay inyección.
+  const condiciones = palabras.map(
+    (p) => `(upper(producto) like '%${p}%' OR upper(principioactivo) like '%${p}%' OR upper(titular) like '%${p}%')`,
+  );
+  const where = [...condiciones, "estadocum='Activo'", "estadoregistro='Vigente'"].join(' AND ');
+  const params = new URLSearchParams({ $where: where, $limit: '120', $order: 'producto' });
+  const token = process.env.SOCRATA_APP_TOKEN;
+  const filas = await pedirJson<FilaCum[]>(`${CUM_URL}?${params}`, 8000, token ? { 'X-App-Token': token } : {});
+  if (!filas) return null;
+
+  // Cada medicamento viene repetido una vez por principio activo: se agrupan
+  const grupos = new Map<string, FilaCum[]>();
+  for (const f of filas) {
+    const clave = `${f.expediente}-${f.consecutivocum}`;
+    grupos.set(clave, [...(grupos.get(clave) ?? []), f]);
+  }
+  const resultado: SugerenciaCatalogo[] = [];
+  for (const [clave, grupo] of grupos) {
+    const f = grupo[0];
+    const activos = [...new Set(grupo.map((g) =>
+      [bonito(g.principioactivo), g.cantidad && g.unidadmedida ? `${g.cantidad} ${g.unidadmedida}` : ''].filter(Boolean).join(' ')))]
+      .filter(Boolean).join(' + ');
+    const presentacion = bonito(f.descripcioncomercial);
+    const cantidad = Number(f.cantidadcum);
+    const porUnidades = (f.unidad ?? '').toUpperCase() === 'U' && Number.isInteger(cantidad) && cantidad >= 2;
+    resultado.push({
+      id: `cum-${clave}`,
+      fuente: 'INVIMA',
+      nombre: nombreBonito(f.producto ?? '').slice(0, 150),
+      laboratorio: bonito(f.titular) || null,
+      registroSanitario: bonito(f.registrosanitario) || null,
+      principioActivo: activos.slice(0, 300) || null,
+      formaFarmaceutica: bonito(f.formafarmaceutica) || null,
+      cum: clave.slice(0, 30),
+      presentacion: presentacion || null,
+      nombreEmpaque: porUnidades ? empaqueDe(presentacion) ?? 'caja' : null,
+      unidadesPorEmpaque: porUnidades && cantidad <= 100_000 ? cantidad : null,
+      codigoBarras: null,
+      imagenUrl: null,
+      categoria: 'Medicamentos',
+    });
+    if (resultado.length >= 30) break;
+  }
+  return resultado;
+}
+
+type RespuestaOff = {
+  status?: number;
+  product?: {
+    product_name?: string; product_name_es?: string; generic_name_es?: string; brands?: string; quantity?: string;
+    image_front_small_url?: string; image_small_url?: string; categories?: string;
+  };
+};
+
+const FUENTES_CODIGO: { fuente: FuenteCatalogo; base: string; categoria: string }[] = [
+  { fuente: 'Open Food Facts', base: 'https://world.openfoodfacts.org', categoria: 'Alimentos' },
+  { fuente: 'Open Beauty Facts', base: 'https://world.openbeautyfacts.org', categoria: 'Cuidado personal' },
+  { fuente: 'Open Products Facts', base: 'https://world.openproductsfacts.org', categoria: 'Varios' },
+];
+
+/** Sitios de donde se acepta copiar la foto de un producto del catálogo. */
+export const HOSTS_IMAGEN_CATALOGO = [
+  'images.openfoodfacts.org', 'images.openbeautyfacts.org', 'images.openproductsfacts.org',
+  'static.openfoodfacts.org', 'static.openbeautyfacts.org', 'static.openproductsfacts.org',
+];
+
+/** Busca un código de barras en las bases abiertas. */
+export async function buscarPorCodigo(codigo: string): Promise<SugerenciaCatalogo[] | null> {
+  if (!/^\d{8,14}$/.test(codigo)) return [];
+  const campos = 'product_name,product_name_es,generic_name_es,brands,quantity,image_front_small_url,image_small_url,categories';
+  const respuestas = await Promise.all(
+    FUENTES_CODIGO.map((f) => pedirJson<RespuestaOff>(`${f.base}/api/v2/product/${codigo}.json?fields=${campos}`, 6000)),
+  );
+  if (respuestas.every((r) => r === null)) return null;
+  const resultado: SugerenciaCatalogo[] = [];
+  respuestas.forEach((r, i) => {
+    const p = r?.status === 1 ? r.product : undefined;
+    if (!p) return;
+    const base = bonito(p.product_name_es || p.product_name || p.generic_name_es);
+    if (!base) return;
+    const marca = bonito((p.brands ?? '').split(',')[0]);
+    const tam = bonito(p.quantity);
+    const nombre = [base, marca && !base.toLowerCase().includes(marca.toLowerCase()) ? marca : '', tam && !base.includes(tam) ? tam : '']
+      .filter(Boolean).join(' ').slice(0, 150);
+    const imagen = p.image_front_small_url || p.image_small_url || null;
+    let imagenUrl: string | null = null;
+    try {
+      if (imagen && HOSTS_IMAGEN_CATALOGO.includes(new URL(imagen).hostname)) imagenUrl = imagen;
+    } catch { /* dirección rara: sin foto */ }
+    resultado.push({
+      id: `${FUENTES_CODIGO[i].fuente}-${codigo}`,
+      fuente: FUENTES_CODIGO[i].fuente,
+      nombre,
+      laboratorio: marca || null,
+      registroSanitario: null, principioActivo: null, formaFarmaceutica: null, cum: null,
+      presentacion: tam || null,
+      nombreEmpaque: null, unidadesPorEmpaque: null,
+      codigoBarras: codigo,
+      imagenUrl,
+      categoria: FUENTES_CODIGO[i].categoria,
+    });
+  });
+  return resultado;
+}
+
+/** Busca en todo: si es un código de barras, en las bases por código; si es texto, en el INVIMA. */
+export async function buscarEnCatalogo(texto: string): Promise<{ resultados: SugerenciaCatalogo[]; error: string | null }> {
+  const t = texto.trim().slice(0, 80);
+  if (t.length < 3) return { resultados: [], error: 'Escribe al menos 3 letras, o escanea el código de barras.' };
+  if (/^\d{8,14}$/.test(t)) {
+    const [porCodigo, medicamentos] = await Promise.all([buscarPorCodigo(t), Promise.resolve([] as SugerenciaCatalogo[])]);
+    if (porCodigo === null) return { resultados: [], error: 'No pude consultar el catálogo de códigos de barras en este momento. Inténtalo en un rato.' };
+    return { resultados: [...porCodigo, ...medicamentos], error: null };
+  }
+  const meds = await buscarMedicamentos(t);
+  if (meds === null) return { resultados: [], error: 'No pude consultar el catálogo del INVIMA en este momento. Inténtalo en un rato.' };
+  return { resultados: meds, error: null };
+}
+
+/** Descarga la foto de un producto del catálogo (solo de los sitios permitidos, máximo 500 KB). */
+export async function descargarImagenCatalogo(url: string): Promise<{ tipo: string; datos: Buffer } | null> {
+  let u: URL;
+  try { u = new URL(url); } catch { return null; }
+  if (u.protocol !== 'https:' || !HOSTS_IMAGEN_CATALOGO.includes(u.hostname)) return null;
+  try {
+    const r = await fetch(u, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(8000), redirect: 'error' });
+    if (!r.ok) return null;
+    const datos = Buffer.from(await r.arrayBuffer());
+    if (datos.length > 500 * 1024) return null;
+    const { detectarTipoImagen } = await import('./imagenes');
+    const tipo = detectarTipoImagen(datos);
+    return tipo ? { tipo, datos } : null;
+  } catch {
+    return null;
+  }
+}

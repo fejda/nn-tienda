@@ -25,6 +25,12 @@ export function valoresFormulario(p: Producto | null): Record<string, string> {
     umbral: sinCeros(milesimasATexto(p.umbral)),
     descripcion: p.descripcion ?? '',
     imagenUrl: urlImagen(p) ?? '',
+    laboratorio: p.laboratorio ?? '',
+    registroSanitario: p.registroSanitario ?? '',
+    principioActivo: p.principioActivo ?? '',
+    formaFarmaceutica: p.formaFarmaceutica ?? '',
+    cum: p.cum ?? '',
+    requiereFormula: p.requiereFormula ? 'on' : '',
   };
   if (conEmpaque) {
     const { cajas, sueltas } = cajasYSueltas(p.stock, p.unidadesPorCaja!);

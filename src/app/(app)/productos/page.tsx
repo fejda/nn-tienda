@@ -28,6 +28,7 @@ export default async function PaginaProductos({ searchParams }: Props) {
         <h1>Productos</h1>
         <div className="fila no-imprimir">
           <BotonImprimir texto="Imprimir lista" />
+          {esAdmin && <Link href="/compras/nueva" className="boton secundario">Subir factura de compra</Link>}
           {esAdmin && <Link href="/productos/nuevo" className="boton">+ Nuevo producto</Link>}
         </div>
       </div>

@@ -5,14 +5,17 @@ import { hora, hoyTienda } from '@/lib/fechas';
 import { pesos, stockLegible } from '@/lib/numeros';
 import { buscarProductos, contarAlertas } from '@/lib/productos';
 import { listarVentas, resumenVentas } from '@/lib/ventas';
+import { leerAjustes } from '@/lib/ajustes';
+import { contarVencimientos } from '@/lib/lotes';
 
 export default async function Inicio({ searchParams }: { searchParams: Promise<{ 'sin-permiso'?: string }> }) {
   const yo = await requerirUsuario();
   const sp = await searchParams;
   const hoy = hoyTienda();
-  const [resumen, alertas, pocos, ultimas, cierre] = await Promise.all([
+  const ajustes = await leerAjustes();
+  const [resumen, alertas, pocos, ultimas, cierre, vencen] = await Promise.all([
     resumenVentas(hoy, hoy), contarAlertas(), buscarProductos({ filtro: 'bajos', limite: 8 }),
-    listarVentas(hoy, hoy, 5), cierreDe(hoy),
+    listarVentas(hoy, hoy, 5), cierreDe(hoy), contarVencimientos(ajustes.dias_aviso_vencimiento),
   ]);
   const esAdmin = yo.rol === 'ADMIN';
 
@@ -21,7 +24,10 @@ export default async function Inicio({ searchParams }: { searchParams: Promise<{
       {sp['sin-permiso'] && <p className="mensaje aviso">Esa opción es solo para el administrador.</p>}
       <div className="titulo-fila">
         <h1>Hola, {yo.nombre.split(' ')[0]}</h1>
-        {!cierre && <Link href="/vender" className="boton">Nueva venta</Link>}
+        <div className="fila">
+          {esAdmin && <Link href="/compras/nueva" className="boton secundario">Registrar compra</Link>}
+          {!cierre && <Link href="/vender" className="boton">Nueva venta</Link>}
+        </div>
       </div>
       {cierre && <p className="mensaje aviso">La caja de hoy ya se cerró.</p>}
 
@@ -32,6 +38,12 @@ export default async function Inicio({ searchParams }: { searchParams: Promise<{
         <Link href="/productos?filtro=bajos" className="kpi" style={{ textDecoration: 'none', color: 'inherit' }}>
           <span>Quedan pocos / agotados</span><strong>{alertas.bajos} / {alertas.agotados}</strong>
         </Link>
+        {(vencen.vencidos > 0 || vencen.porVencer > 0) && (
+          <Link href="/vencimientos" className="kpi" style={{ textDecoration: 'none', color: 'inherit' }}>
+            <span>Vencidos / por vencer</span>
+            <strong style={vencen.vencidos > 0 ? { color: 'var(--peligro)' } : undefined}>{vencen.vencidos} / {vencen.porVencer}</strong>
+          </Link>
+        )}
       </div>
 
       <div className="rejilla-2">

@@ -13,6 +13,9 @@ export default async function Mas() {
     <div className="contenido-angosto">
       <h1>Más opciones</h1>
       <nav className="lista-enlaces">
+        {admin && <Link href="/compras/nueva">Registrar compra (subir factura)</Link>}
+        {admin && <Link href="/compras">Compras anteriores</Link>}
+        <Link href="/vencimientos">Vencimientos</Link>
         {admin && <Link href="/cierre">Cierre de caja</Link>}
         {admin && <Link href="/productos/nuevo">Nuevo producto</Link>}
         {admin && <Link href="/usuarios">Usuarios</Link>}

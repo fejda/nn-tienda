@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { buscarParaVenta, registrarVenta } from './acciones';
 import type { LineaCarrito, MetodoPago, ProductoVenta } from './tipos';
 import { multiplicar, pesos, plural, stockLegible } from '@/lib/numeros';
@@ -27,8 +28,22 @@ function precioDe(l: { producto: ProductoVenta; presentacion: 'UNIDAD' | 'CAJA' 
   return (l.presentacion === 'CAJA' ? l.producto.precioCaja : l.producto.precioUnidad) ?? 0;
 }
 
-export function PantallaVenta() {
+const CLAVE_RECIBO = 'nn-tienda:imprimir-recibo';
+
+export function PantallaVenta({ reciboAutomatico = false }: { reciboAutomatico?: boolean }) {
+  const router = useRouter();
   const [texto, setTexto] = useState('');
+  const [documento, setDocumento] = useState('');
+  // Recordar en este equipo si se imprime el recibo al cobrar (empieza con lo de Datos de la tienda)
+  const [imprimirRecibo, setImprimirRecibo] = useState(reciboAutomatico);
+  useEffect(() => {
+    const guardado = localStorage.getItem(CLAVE_RECIBO);
+    if (guardado !== null) setImprimirRecibo(guardado === '1');
+  }, []);
+  function cambiarRecibo(v: boolean) {
+    setImprimirRecibo(v);
+    try { localStorage.setItem(CLAVE_RECIBO, v ? '1' : '0'); } catch { /* modo privado */ }
+  }
   const [resultados, setResultados] = useState<ProductoVenta[]>([]);
   const [buscando, setBuscando] = useState(false);
   const [carrito, setCarrito] = useState<Linea[]>([]);
@@ -140,10 +155,16 @@ export function PantallaVenta() {
         metodoPago: metodo,
         montoPagado: metodo === 'EFECTIVO' ? pagado : total,
         cliente,
+        clienteDocumento: documento,
       });
       if (r.ok) {
+        setCarrito([]); setRecibido(''); setCliente(''); setDocumento(''); setMetodo('EFECTIVO');
+        if (imprimirRecibo) {
+          // El recibo se abre listo para imprimir y desde ahí se vuelve a vender
+          router.push(`/cuentas/${r.ventaId}/recibo?imprimir=1&nueva=1`);
+          return;
+        }
         setHecha({ ventaId: r.ventaId, total: r.total, vueltas: r.vueltas });
-        setCarrito([]); setRecibido(''); setCliente(''); setMetodo('EFECTIVO');
       } else {
         setError(r.error);
       }
@@ -160,8 +181,9 @@ export function PantallaVenta() {
           <button type="button" className="grande" onClick={() => { setHecha(null); setTimeout(() => buscador.current?.focus(), 0); }}>
             Nueva venta
           </button>
-          <Link className="boton secundario" href={`/cuentas/${hecha.ventaId}`}>Ver / imprimir cuenta</Link>
-          <a className="boton secundario" href={`/cuentas/${hecha.ventaId}/pdf`} target="_blank" rel="noopener">Descargar PDF</a>
+          <Link className="boton secundario" href={`/cuentas/${hecha.ventaId}/recibo?imprimir=1`}>Imprimir recibo</Link>
+          <a className="boton secundario" href={`/cuentas/${hecha.ventaId}/recibo/pdf`} target="_blank" rel="noopener">Recibo en PDF</a>
+          <Link className="boton secundario" href={`/cuentas/${hecha.ventaId}`}>Ver cuenta</Link>
         </div>
       </div>
     );
@@ -209,6 +231,7 @@ export function PantallaVenta() {
                 <div>
                   <div className="nombre">{p.nombre}</div>
                   <div className="pequeno suave">Hay {stockLegible(p.stock, p.unidadMedida, p.unidadesPorCaja, p.nombreEmpaque)}</div>
+                  <Avisos p={p} />
                 </div>
               </div>
               <div className="fila">
@@ -243,6 +266,7 @@ export function PantallaVenta() {
                 <div>
                   <strong>{l.producto.nombre}</strong>
                   <div className="pequeno suave">{pesos(precioDe(l))} / {nombrePres}</div>
+                  <Avisos p={l.producto} />
                 </div>
               </div>
               <div className="num">{Number.isNaN(l.cantidad) ? '—' : pesos(multiplicar(precioDe(l), l.cantidad))}</div>
@@ -293,8 +317,23 @@ export function PantallaVenta() {
               </>
             )}
 
-            <label htmlFor="cliente">Cliente (opcional, sale en la cuenta)</label>
-            <input id="cliente" value={cliente} onChange={(e) => setCliente(e.target.value)} maxLength={120} />
+            <div className="rejilla-2">
+              <div>
+                <label htmlFor="cliente">Cliente (opcional, sale en el recibo)</label>
+                <input id="cliente" value={cliente} onChange={(e) => setCliente(e.target.value)} maxLength={120} />
+              </div>
+              <div>
+                <label htmlFor="documento">Cédula o NIT del cliente (opcional)</label>
+                <input id="documento" value={documento} onChange={(e) => setDocumento(e.target.value)} maxLength={30} inputMode="numeric" />
+              </div>
+            </div>
+            <label className="check">
+              <input type="checkbox" checked={imprimirRecibo} onChange={(e) => cambiarRecibo(e.target.checked)} />
+              Imprimir recibo de compra al cobrar
+            </label>
+            {carrito.some((l) => l.producto.requiereFormula) && (
+              <p className="mensaje aviso">Esta cuenta tiene medicamentos que se venden con fórmula médica: pídela antes de cobrar.</p>
+            )}
 
             {error && <p className="mensaje error" role="alert" style={{ marginTop: '1rem' }}>{error}</p>}
             {problemas.length > 0 && (
@@ -314,6 +353,17 @@ export function PantallaVenta() {
           </>
         )}
       </section>
+    </div>
+  );
+}
+
+/** Avisos de droguería al vender: fórmula médica y lotes vencidos. */
+function Avisos({ p }: { p: ProductoVenta }) {
+  if (!p.requiereFormula && !p.loteVencido) return null;
+  return (
+    <div className="fila" style={{ gap: '.3rem', marginTop: '.2rem' }}>
+      {p.requiereFormula && <span className="etiqueta bajo">Con fórmula médica</span>}
+      {p.loteVencido && <span className="etiqueta agotado">Hay un lote vencido: retíralo</span>}
     </div>
   );
 }

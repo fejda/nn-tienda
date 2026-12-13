@@ -26,18 +26,26 @@ export class DocumentoPdf {
     private doc: PDFDocument,
     private normal: PDFFont,
     private negrita: PDFFont,
+    private readonly ancho: number,
+    private readonly alto: number,
+    private readonly margen: number,
+    private readonly numerarPaginas: boolean,
   ) {}
   private pagina!: PDFPage;
   private y = 0;
-  private readonly margen = 40;
-  private readonly ancho = 595.28;  // A4
-  private readonly alto = 841.89;
 
-  static async crear(titulo: string): Promise<DocumentoPdf> {
+  /** Hoja A4 por defecto; para tiquete de impresora térmica: { ancho: 226.77 (80 mm), alto, margen: 10 } */
+  static async crear(
+    titulo: string,
+    hoja: { ancho?: number; alto?: number; margen?: number; numerarPaginas?: boolean } = {},
+  ): Promise<DocumentoPdf> {
     const doc = await PDFDocument.create();
     doc.setTitle(textoSeguro(titulo));
     doc.setProducer('nn-tienda');
-    const d = new DocumentoPdf(doc, await doc.embedFont(StandardFonts.Helvetica), await doc.embedFont(StandardFonts.HelveticaBold));
+    const d = new DocumentoPdf(
+      doc, await doc.embedFont(StandardFonts.Helvetica), await doc.embedFont(StandardFonts.HelveticaBold),
+      hoja.ancho ?? 595.28, hoja.alto ?? 841.89, hoja.margen ?? 40, hoja.numerarPaginas ?? true,
+    );
     d.nuevaPagina();
     return d;
   }
@@ -111,6 +119,7 @@ export class DocumentoPdf {
   async bytes(): Promise<Uint8Array> {
     // Número de página abajo
     const paginas = this.doc.getPages();
+    if (!this.numerarPaginas) return this.doc.save();
     paginas.forEach((p, i) => {
       const t = `Página ${i + 1} de ${paginas.length}`;
       p.drawText(textoSeguro(t), {

@@ -4,11 +4,11 @@
   "private": true,
   "description": "Punto de venta para tiendas: inventario por unidad, caja o granel, ventas, cuentas en PDF y cierre de caja.",
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
+    "dev": "node scripts/copiar-ocr.mjs && next dev",
+    "build": "node scripts/copiar-ocr.mjs && next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --experimental-strip-types tests/*.test.ts",
+    "test": "node --test --experimental-strip-types --conditions=react-server tests/*.test.ts",
     "db:setup": "node --env-file-if-exists=.env.local scripts/setup-db.mjs",
     "crear-admin": "node --env-file-if-exists=.env.local scripts/crear-admin.mjs"
   },
@@ -16,7 +16,10 @@
     "node": ">=20.9"
   },
   "dependencies": {
+    "@tesseract.js-data/spa": "^1.0.0",
     "bcryptjs": "^3.0.3",
+    "fast-xml-parser": "^5.12.1",
+    "fflate": "^0.8.4",
     "html5-qrcode": "^2.3.9",
     "jose": "^6.3.1",
     "next": "^16.5.1",
@@ -24,7 +27,10 @@
     "pg": "^8.23.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "read-excel-file": "^9.3.27",
     "server-only": "^0.0.1",
+    "tesseract.js": "^7.0.0",
+    "unpdf": "^3.1.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

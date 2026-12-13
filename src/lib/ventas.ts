@@ -31,6 +31,7 @@ export type LineaVenta = {
 };
 
 export type VentaCompleta = VentaResumen & {
+  clienteDocumento: string | null;
   montoPagado: number;
   vueltas: number;
   lineas: LineaVenta[];
@@ -62,8 +63,8 @@ export async function listarVentas(desde: string, hasta: string, limite = 2000):
 }
 
 export async function ventaPorId(id: number): Promise<VentaCompleta | null> {
-  const f = await unaFila<FilaVenta & { monto_pagado: string; vueltas: string; anulada_por: string | null; anulada_en: Date | null }>(
-    `SELECT v.id, v.fecha_hora, v.fecha, u.nombre_completo AS cajero, v.cliente, v.estado, v.metodo_pago, v.total,
+  const f = await unaFila<FilaVenta & { monto_pagado: string; vueltas: string; anulada_por: string | null; anulada_en: Date | null; cliente_documento: string | null }>(
+    `SELECT v.id, v.fecha_hora, v.fecha, u.nombre_completo AS cajero, v.cliente, v.cliente_documento, v.estado, v.metodo_pago, v.total,
             v.monto_pagado, v.vueltas, a.nombre_completo AS anulada_por, v.anulada_en,
             (SELECT count(*)::int FROM detalle_venta d WHERE d.venta_id = v.id) AS articulos
        FROM ventas v JOIN usuarios u ON u.id = v.usuario_id LEFT JOIN usuarios a ON a.id = v.anulada_por
@@ -81,6 +82,7 @@ export async function ventaPorId(id: number): Promise<VentaCompleta | null> {
   );
   return {
     ...aResumen(f),
+    clienteDocumento: f.cliente_documento,
     montoPagado: aCentavos(f.monto_pagado),
     vueltas: aCentavos(f.vueltas),
     anuladaPor: f.anulada_por,

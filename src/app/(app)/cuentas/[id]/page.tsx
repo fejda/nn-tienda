@@ -33,7 +33,8 @@ export default async function PaginaCuenta({ params, searchParams }: Props) {
       <div className="fila no-imprimir" style={{ justifyContent: 'space-between', marginBottom: '1rem' }}>
         <Link href="/cuentas">← Cuentas</Link>
         <div className="fila">
-          <BotonImprimir />
+          <Link className="boton" href={`/cuentas/${venta.id}/recibo?imprimir=1`}>Recibo de compra</Link>
+          <BotonImprimir texto="Imprimir hoja" />
           <a className="boton secundario" href={`/cuentas/${venta.id}/pdf`} target="_blank" rel="noopener">PDF</a>
         </div>
       </div>
@@ -51,6 +52,7 @@ export default async function PaginaCuenta({ params, searchParams }: Props) {
           <strong>Cuenta #{venta.id}</strong><br />
           {fechaHora(venta.fechaHora)} · Atendió: {venta.cajero}
           {venta.cliente && <><br />Cliente: {venta.cliente}</>}
+          {venta.clienteDocumento && <><br />C.C./NIT: {venta.clienteDocumento}</>}
         </p>
 
         <table className="tabla">

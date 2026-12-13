@@ -9,6 +9,9 @@ import { valoresFormulario } from '../valores';
 import { desactivarProducto, entradaMercancia, type ErrorEntrada } from '../acciones';
 import { urlImagen } from '@/lib/imagenes';
 import { BotonConfirmar } from '@/components/BotonConfirmar';
+import { lotesDeProducto } from '@/lib/lotes';
+import { fechaCorta, hoyTienda, sumarDias } from '@/lib/fechas';
+import { leerAjustes } from '@/lib/ajustes';
 
 export const metadata: Metadata = { title: 'Producto' };
 
@@ -19,6 +22,8 @@ const ERRORES_ENTRADA: Record<ErrorEntrada, string> = {
   enteros: 'No se sumó nada: los empaques y las unidades van en números enteros (sin coma).',
   cero: 'No se sumó nada: escribe cuántos llegaron; las cantidades están en 0 o vacías.',
   grande: 'No se sumó nada: la cantidad es demasiado grande. Revisa que no sobren ceros.',
+  lote: 'No se sumó nada: el lote es muy largo (máximo 60 caracteres).',
+  fecha: 'No se sumó nada: la fecha de vencimiento no es válida. Elígela en el calendario.',
 };
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | undefined>> };
@@ -35,6 +40,42 @@ export default async function PaginaProducto({ params, searchParams }: Props) {
   const existencias = stockLegible(p.stock, p.unidadMedida, p.unidadesPorCaja, p.nombreEmpaque);
   const foto = urlImagen(p);
   const errorEntrada = sp.error && sp.error in ERRORES_ENTRADA ? ERRORES_ENTRADA[sp.error as ErrorEntrada] : null;
+  const [lotes, ajustes] = await Promise.all([lotesDeProducto(p.id), leerAjustes()]);
+  const hoy = hoyTienda();
+  const limiteAviso = sumarDias(hoy, ajustes.dias_aviso_vencimiento);
+  const datosDrogueria = [
+    p.principioActivo && ['Principio activo', p.principioActivo],
+    p.formaFarmaceutica && ['Forma farmacéutica', p.formaFarmaceutica],
+    p.laboratorio && ['Laboratorio', p.laboratorio],
+    p.registroSanitario && ['Registro sanitario', p.registroSanitario],
+    p.cum && ['CUM', p.cum],
+  ].filter(Boolean) as [string, string][];
+  const tablaLotes = lotes.length > 0 && (
+    <div className="panel">
+      <h2>Lotes y vencimientos</h2>
+      <div className="tabla-scroll">
+        <table className="tabla">
+          <thead><tr><th>Lote</th><th>Vence</th><th>Quedan</th></tr></thead>
+          <tbody>
+            {lotes.map((l) => {
+              const estado = !l.vencimiento ? null : l.vencimiento < hoy ? 'agotado' : l.vencimiento <= limiteAviso ? 'bajo' : null;
+              return (
+                <tr key={l.id}>
+                  <td>{l.codigo ?? 'Sin lote'}</td>
+                  <td>
+                    {l.vencimiento ? fechaCorta(l.vencimiento) : '—'}{' '}
+                    {estado && <span className={`etiqueta ${estado}`}>{estado === 'agotado' ? 'Vencido' : 'Por vencer'}</span>}
+                  </td>
+                  <td>{stockLegible(l.cantidad, p.unidadMedida, p.unidadesPorCaja, p.nombreEmpaque)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="ayuda">Al vender se descuenta primero el lote que vence antes.</p>
+    </div>
+  );
 
   // El cajero solo puede ver los datos
   if (usuario.rol !== 'ADMIN') {
@@ -48,8 +89,11 @@ export default async function PaginaProducto({ params, searchParams }: Props) {
             <p>Precio por {p.nombreEmpaque} de {p.unidadesPorCaja}: <strong>{pesos(p.precioCaja)}</strong></p>
           )}
           <p>Existencias: <strong>{existencias}</strong></p>
+          {p.requiereFormula && <p><span className="etiqueta bajo">Se vende con fórmula médica</span></p>}
+          {datosDrogueria.map(([k, val]) => <p key={k}>{k}: <strong>{val}</strong></p>)}
           {p.descripcion && <p className="suave">{p.descripcion}</p>}
         </div>
+        {tablaLotes}
         <p><Link href="/productos">Volver a productos</Link></p>
       </div>
     );
@@ -79,9 +123,22 @@ export default async function PaginaProducto({ params, searchParams }: Props) {
             <label htmlFor="sueltas">{p.unidadMedida === 'UND' ? 'Unidades sueltas' : `Cantidad (${p.unidadMedida.toLowerCase()})`}</label>
             <input id="sueltas" name="sueltas" inputMode="decimal" placeholder="0" />
           </div>
+          <div>
+            <label htmlFor="lote">Lote (opcional)</label>
+            <input id="lote" name="lote" maxLength={60} autoComplete="off" />
+          </div>
+          <div>
+            <label htmlFor="vencimiento">Fecha de vencimiento (opcional)</label>
+            <input id="vencimiento" name="vencimiento" type="date" min="2000-01-01" max="2100-12-31" />
+          </div>
         </div>
-        <div className="acciones-form"><button type="submit">Sumar al inventario</button></div>
+        <div className="acciones-form">
+          <button type="submit">Sumar al inventario</button>
+          <Link href="/compras/nueva" className="boton secundario">Subir una factura completa</Link>
+        </div>
       </form>
+
+      {tablaLotes}
 
       <h2 style={{ marginTop: '1.5rem' }}>Editar datos</h2>
       <FormularioProducto inicial={valoresFormulario(p)} categorias={categorias} />

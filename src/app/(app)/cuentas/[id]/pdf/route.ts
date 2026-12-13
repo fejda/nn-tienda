@@ -23,6 +23,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   pdf.texto(`Cuenta #${venta.id}`, { tam: 12, negrita: true });
   pdf.texto(`${fechaHora(venta.fechaHora)} · Atendió: ${venta.cajero}`);
   if (venta.cliente) pdf.texto(`Cliente: ${venta.cliente}`);
+  if (venta.clienteDocumento) pdf.texto(`C.C./NIT: ${venta.clienteDocumento}`);
   pdf.separacion();
 
   const cols: Columna[] = [

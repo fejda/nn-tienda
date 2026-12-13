@@ -153,3 +153,77 @@ CREATE TABLE IF NOT EXISTS detalle_venta (
     subtotal             NUMERIC(14,2) NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_detalle_venta ON detalle_venta (venta_id);
+
+-- =====================================================================
+-- Droguería y compras (diciembre 2026)
+-- =====================================================================
+
+-- Datos propios de droguería (todos opcionales: sirven para cualquier tienda)
+ALTER TABLE productos ADD COLUMN IF NOT EXISTS laboratorio         VARCHAR(150);  -- laboratorio o marca
+ALTER TABLE productos ADD COLUMN IF NOT EXISTS registro_sanitario  VARCHAR(60);   -- INVIMA ...
+ALTER TABLE productos ADD COLUMN IF NOT EXISTS principio_activo    VARCHAR(300);
+ALTER TABLE productos ADD COLUMN IF NOT EXISTS forma_farmaceutica  VARCHAR(100);
+ALTER TABLE productos ADD COLUMN IF NOT EXISTS cum                 VARCHAR(30);   -- expediente-consecutivo
+ALTER TABLE productos ADD COLUMN IF NOT EXISTS requiere_formula    BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- Configuración extra de la tienda
+ALTER TABLE ajustes ADD COLUMN IF NOT EXISTS dias_aviso_vencimiento INT NOT NULL DEFAULT 60
+    CHECK (dias_aviso_vencimiento BETWEEN 1 AND 730);
+ALTER TABLE ajustes ADD COLUMN IF NOT EXISTS margen_sugerido NUMERIC(5,2) NOT NULL DEFAULT 30
+    CHECK (margen_sugerido >= 0 AND margen_sugerido <= 500);   -- % sobre el costo para productos nuevos
+ALTER TABLE ajustes ADD COLUMN IF NOT EXISTS recibo_automatico BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- Documento del cliente para el recibo (cédula o NIT, opcional)
+ALTER TABLE ventas ADD COLUMN IF NOT EXISTS cliente_documento VARCHAR(30);
+
+-- ---------- Compras a proveedores (facturas que llegan) ----------
+CREATE TABLE IF NOT EXISTS compras (
+    id              BIGSERIAL PRIMARY KEY,
+    proveedor       VARCHAR(150),
+    numero_factura  VARCHAR(60),
+    fecha_factura   DATE,
+    total           NUMERIC(14,2) NOT NULL DEFAULT 0 CHECK (total >= 0),
+    origen          VARCHAR(10)   NOT NULL DEFAULT 'MANUAL'
+                    CHECK (origen IN ('MANUAL', 'FOTO', 'PDF', 'EXCEL', 'XML')),
+    usuario_id      BIGINT        NOT NULL REFERENCES usuarios(id),
+    creado_en       TIMESTAMPTZ   NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_compras_creado ON compras (creado_en DESC);
+
+-- ---------- Lotes y fechas de vencimiento ----------
+-- El stock oficial sigue en productos.stock. Los lotes dicen de qué fecha de vencimiento es
+-- cada parte del stock; al vender se descuenta primero lo que vence antes.
+CREATE TABLE IF NOT EXISTS lotes (
+    id                 BIGSERIAL PRIMARY KEY,
+    producto_id        BIGINT        NOT NULL REFERENCES productos(id) ON DELETE CASCADE,
+    codigo             VARCHAR(60),                                  -- número de lote (opcional)
+    vencimiento        DATE,                                         -- puede faltar si solo hay lote
+    cantidad_inicial   NUMERIC(12,3) NOT NULL CHECK (cantidad_inicial > 0),   -- unidades
+    cantidad           NUMERIC(12,3) NOT NULL CHECK (cantidad >= 0),          -- lo que queda
+    compra_id          BIGINT REFERENCES compras(id) ON DELETE SET NULL,
+    creado_en          TIMESTAMPTZ   NOT NULL DEFAULT now(),
+    CONSTRAINT lote_con_dato CHECK (codigo IS NOT NULL OR vencimiento IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS idx_lotes_producto ON lotes (producto_id, vencimiento);
+CREATE INDEX IF NOT EXISTS idx_lotes_vencimiento ON lotes (vencimiento) WHERE cantidad > 0;
+
+CREATE TABLE IF NOT EXISTS compra_detalle (
+    id               BIGSERIAL PRIMARY KEY,
+    compra_id        BIGINT        NOT NULL REFERENCES compras(id) ON DELETE CASCADE,
+    producto_id      BIGINT        NOT NULL REFERENCES productos(id),
+    descripcion      VARCHAR(200)  NOT NULL,            -- como venía en la factura
+    nuevo            BOOLEAN       NOT NULL DEFAULT FALSE,  -- se creó el producto con esta compra
+    unidades         NUMERIC(12,3) NOT NULL CHECK (unidades > 0),
+    costo_unidad     NUMERIC(12,2) NOT NULL CHECK (costo_unidad >= 0),
+    subtotal         NUMERIC(14,2) NOT NULL CHECK (subtotal >= 0),
+    lote_id          BIGINT REFERENCES lotes(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS idx_compra_detalle ON compra_detalle (compra_id);
+
+-- De qué lote salió cada venta, para devolverlo exacto si se anula
+CREATE TABLE IF NOT EXISTS venta_lotes (
+    venta_id   BIGINT        NOT NULL REFERENCES ventas(id) ON DELETE CASCADE,
+    lote_id    BIGINT        NOT NULL REFERENCES lotes(id) ON DELETE CASCADE,
+    cantidad   NUMERIC(12,3) NOT NULL CHECK (cantidad > 0),
+    PRIMARY KEY (venta_id, lote_id)
+);

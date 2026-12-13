@@ -24,6 +24,22 @@ export default async function PaginaAjustes({ searchParams }: { searchParams: Pr
         <input id="direccion" name="direccion" defaultValue={t.direccion ?? ''} maxLength={200} />
         <label htmlFor="pie_factura">Mensaje al final de la cuenta</label>
         <input id="pie_factura" name="pie_factura" defaultValue={t.pie_factura ?? ''} maxLength={300} />
+
+        <h2>Ventas e inventario</h2>
+        <label className="check">
+          <input type="checkbox" name="recibo_automatico" defaultChecked={t.recibo_automatico} />
+          Al cobrar, abrir el recibo de compra para imprimirlo (en cada venta se puede cambiar)
+        </label>
+        <div className="rejilla-2">
+          <div>
+            <label htmlFor="dias_aviso_vencimiento">Avisar vencimientos con cuántos días de anticipación</label>
+            <input id="dias_aviso_vencimiento" name="dias_aviso_vencimiento" inputMode="numeric" defaultValue={t.dias_aviso_vencimiento} />
+          </div>
+          <div>
+            <label htmlFor="margen_sugerido">Ganancia sugerida al crear productos desde una factura (%)</label>
+            <input id="margen_sugerido" name="margen_sugerido" inputMode="numeric" defaultValue={t.margen_sugerido} />
+          </div>
+        </div>
         <div className="acciones-form"><button type="submit">Guardar</button></div>
       </form>
     </div>

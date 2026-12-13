@@ -12,6 +12,12 @@ export type ProductoVenta = {
   imagenVersion: number | null;  // null si no tiene foto
   /** Si se buscó con el código de la caja, se agrega la caja directamente. */
   coincideCaja?: boolean;
+  /** Medicamento que se vende solo con fórmula médica */
+  requiereFormula: boolean;
+  /** Vencimiento más próximo de lo que hay (AAAA-MM-DD), si tiene lotes */
+  venceProximo: string | null;
+  /** Hay un lote vencido entre lo que hay */
+  loteVencido: boolean;
 };
 
 export type LineaCarrito = {

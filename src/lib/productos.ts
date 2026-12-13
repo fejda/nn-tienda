@@ -26,6 +26,13 @@ export type Producto = {
   activo: boolean;
   /** null si no tiene foto; cambia con cada foto nueva */
   imagenVersion: number | null;
+  /** Datos de droguería (todos opcionales) */
+  laboratorio: string | null;
+  registroSanitario: string | null;
+  principioActivo: string | null;
+  formaFarmaceutica: string | null;
+  cum: string | null;
+  requiereFormula: boolean;
 };
 
 type FilaProducto = {
@@ -35,13 +42,16 @@ type FilaProducto = {
   unidades_por_caja: number | null; precio_caja: string | null; codigo_barras_caja: string | null;
   stock: string; umbral_stock_bajo: string; descripcion: string | null; activo: boolean;
   imagen_version: number | null;
+  laboratorio: string | null; registro_sanitario: string | null; principio_activo: string | null;
+  forma_farmaceutica: string | null; cum: string | null; requiere_formula: boolean;
 };
 
 const SELECT_PRODUCTO = `
   SELECT p.id, p.nombre, p.categoria_id, c.nombre AS categoria, p.codigo_barras, p.unidad_medida,
          p.vende_por_unidad, p.precio_unidad, p.costo_unidad, p.nombre_empaque, p.unidades_por_caja,
          p.precio_caja, p.codigo_barras_caja, p.stock, p.umbral_stock_bajo, p.descripcion, p.activo,
-         p.imagen_version
+         p.imagen_version, p.laboratorio, p.registro_sanitario, p.principio_activo,
+         p.forma_farmaceutica, p.cum, p.requiere_formula
     FROM productos p LEFT JOIN categorias c ON c.id = p.categoria_id`;
 
 export function aProducto(f: FilaProducto): Producto {
@@ -64,6 +74,12 @@ export function aProducto(f: FilaProducto): Producto {
     descripcion: f.descripcion,
     activo: f.activo,
     imagenVersion: f.imagen_version,
+    laboratorio: f.laboratorio,
+    registroSanitario: f.registro_sanitario,
+    principioActivo: f.principio_activo,
+    formaFarmaceutica: f.forma_farmaceutica,
+    cum: f.cum,
+    requiereFormula: f.requiere_formula,
   };
 }
 
@@ -91,6 +107,8 @@ export async function buscarProductos(opciones: {
   if (texto) {
     params.push(`%${texto.toLowerCase()}%`, texto);
     condiciones.push(`(lower(p.nombre) LIKE $${params.length - 1}
+                      OR lower(coalesce(p.principio_activo, '')) LIKE $${params.length - 1}
+                      OR lower(coalesce(p.laboratorio, '')) LIKE $${params.length - 1}
                       OR p.codigo_barras = $${params.length} OR p.codigo_barras_caja = $${params.length})`);
   }
   if (opciones.categoriaId) {

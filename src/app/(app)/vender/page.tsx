@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { requerirUsuario } from '@/lib/auth';
 import { cajaCerradaHoy } from './acciones';
 import { PantallaVenta } from './PantallaVenta';
+import { leerAjustes } from '@/lib/ajustes';
 
 export const metadata: Metadata = { title: 'Vender' };
 
@@ -15,5 +16,6 @@ export default async function PaginaVender() {
       </>
     );
   }
-  return <PantallaVenta />;
+  const ajustes = await leerAjustes();
+  return <PantallaVenta reciboAutomatico={ajustes.recibo_automatico} />;
 }

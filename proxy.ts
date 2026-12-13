@@ -34,5 +34,5 @@ export async function proxy(req: NextRequest) {
 
 export const config = {
   // Todo menos archivos estáticos de Next.js y el ícono
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|icono.svg).*)'],
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|icono.svg|ocr/).*)'],
 };

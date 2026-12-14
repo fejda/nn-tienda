@@ -219,3 +219,13 @@ export async function contarAlertas(): Promise<{ bajos: number; agotados: number
   );
   return f ?? { bajos: 0, agotados: 0 };
 }
+
+/** Productos activos que no tienen categoría (para asignarles una desde Categorías). */
+export async function productosSinCategoria(limite = 300): Promise<{ total: number; productos: { id: number; nombre: string }[] }> {
+  const [filas, total] = await Promise.all([
+    consulta<{ id: number; nombre: string }>(
+      `SELECT id, nombre FROM productos WHERE activo AND categoria_id IS NULL ORDER BY lower(nombre) LIMIT $1`, [limite]),
+    consulta<{ n: number }>('SELECT count(*)::int AS n FROM productos WHERE activo AND categoria_id IS NULL'),
+  ]);
+  return { total: total[0]?.n ?? 0, productos: filas.map((f) => ({ id: Number(f.id), nombre: f.nombre })) };
+}

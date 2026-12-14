@@ -286,6 +286,16 @@ export async function guardarProducto(previo: EstadoProducto, form: FormData): P
     if (otro) errores.sku = `El código interno ${d.sku} ya lo tiene "${otro.nombre}". Cada producto lleva uno distinto.`;
   }
 
+  // Fecha de vencimiento (opcional, solo al crear): se guarda como el primer lote con la cantidad inicial
+  const vence = d.id === null ? leer(form, 'vencimiento').trim() : '';
+  if (vence) {
+    if (!esFechaValida(vence) || vence < '2000-01-01' || vence > '2100-12-31') {
+      errores.vencimiento = 'La fecha de vencimiento no es válida. Elígela en el calendario o déjala vacía.';
+    } else if (stock !== null && stock <= 0) {
+      errores.vencimiento = 'Para guardar la fecha de vencimiento escribe cuántas unidades tienes, o deja la fecha vacía.';
+    }
+  }
+
   if (Object.keys(errores).length > 0 || stock === null || umbral === null) return fallar();
 
   const filaValores = [
@@ -334,6 +344,15 @@ export async function guardarProducto(previo: EstadoProducto, form: FormData): P
         );
         if (r.rowCount === 0) throw new Error('NO_EXISTE');
         productoId = Number(r.rows[0].id);
+      }
+
+      // Producto nuevo con fecha de vencimiento: la cantidad inicial queda como su primer lote
+      if (d.id === null && vence && stock > 0) {
+        await db.query(
+          `INSERT INTO lotes (producto_id, codigo, vencimiento, cantidad_inicial, cantidad)
+           VALUES ($1, NULL, $2, $3, $3)`,
+          [productoId, vence, milesimasATexto(stock)],
+        );
       }
 
       // Si se corrigió el inventario a la baja, los lotes no pueden sumar más de lo que hay

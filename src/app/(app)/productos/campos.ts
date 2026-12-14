@@ -91,6 +91,7 @@ export const ETIQUETAS: Record<string, string> = {
   stockCajas: 'Empaques cerrados',
   stockSueltas: 'Unidades sueltas',
   stock: 'Cantidad disponible',
+  vencimiento: 'Fecha de vencimiento',
   umbral: 'Avisarme cuando queden',
 };
 

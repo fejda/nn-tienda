@@ -1,9 +1,9 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { requerirAdmin } from '@/lib/auth';
-import { listarCategorias } from '@/lib/productos';
+import { listarCategorias, productosSinCategoria } from '@/lib/productos';
 import { textoMargen } from '@/lib/ganancia';
-import { guardarCategoria } from './acciones';
+import { asignarCategorias, guardarCategoria } from './acciones';
 
 export const metadata: Metadata = { title: 'Categorías' };
 
@@ -12,7 +12,7 @@ type Props = { searchParams: Promise<{ ok?: string; error?: string }> };
 export default async function PaginaCategorias({ searchParams }: Props) {
   await requerirAdmin();
   const sp = await searchParams;
-  const categorias = await listarCategorias();
+  const [categorias, sin] = await Promise.all([listarCategorias(), productosSinCategoria()]);
   return (
     <div className="contenido-angosto">
       <h1>Categorías</h1>
@@ -46,6 +46,32 @@ export default async function PaginaCategorias({ searchParams }: Props) {
             <button type="submit" className="secundario chico">Guardar</button>
           </form>
         ))}
+      </div>
+
+      <div className="panel" id="sin-categoria">
+        <h2 style={{ marginTop: 0 }}>Sin categoría ({sin.total})</h2>
+        {sin.total === 0 ? (
+          <p className="suave">Todos los productos tienen categoría.</p>
+        ) : categorias.length === 0 ? (
+          <p className="suave">Crea primero una categoría arriba para poder ponérsela a estos productos.</p>
+        ) : (
+          <form action={asignarCategorias}>
+            <p className="suave">Elige la categoría de los que quieras y pulsa «Guardar categorías». Los que dejes en blanco siguen aquí.</p>
+            {sin.productos.map((p) => (
+              <div key={p.id} className="fila categoria-fila">
+                <Link href={`/productos/${p.id}`} style={{ flex: '2 1 200px' }}>{p.nombre}</Link>
+                <select name={`cat-${p.id}`} defaultValue="" aria-label={`Categoría de ${p.nombre}`} style={{ flex: '1 1 160px', width: 'auto' }}>
+                  <option value="">Elegir…</option>
+                  {categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+                </select>
+              </div>
+            ))}
+            {sin.total > sin.productos.length && (
+              <p className="ayuda">Se muestran los primeros {sin.productos.length}. Al guardar aparecen los siguientes.</p>
+            )}
+            <div className="acciones-form"><button type="submit">Guardar categorías</button></div>
+          </form>
+        )}
       </div>
     </div>
   );

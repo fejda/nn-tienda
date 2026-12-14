@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { requerirAdmin } from '@/lib/auth';
-import { unaFila, consulta } from '@/lib/db';
+import { unaFila, consulta, transaccion } from '@/lib/db';
 import { leerMargen, MARGEN_MAXIMO } from '@/lib/ganancia';
 
 const texto = (f: FormData, c: string) => String(f.get(c) ?? '').trim();
@@ -35,4 +35,29 @@ export async function guardarCategoria(form: FormData) {
   revalidatePath('/categorias');
   revalidatePath('/productos');
   volver('ok=' + encodeURIComponent(id ? `Se guardó «${nombre}».` : `Se creó la categoría «${nombre}».`));
+}
+
+/** Pone categoría a productos que no tenían. Llega una o varias parejas producto → categoría. Solo administrador. */
+export async function asignarCategorias(form: FormData) {
+  const admin = await requerirAdmin();
+  const cambios: [number, number][] = [];
+  for (const [k, v] of form.entries()) {
+    const m = /^cat-(\d+)$/.exec(k);
+    const cat = Number(v);
+    if (m && Number.isInteger(cat) && cat > 0) cambios.push([Number(m[1]), cat]);
+  }
+  if (cambios.length === 0) volver('error=' + encodeURIComponent('Elige la categoría de al menos un producto.'));
+  let hechos = 0;
+  await transaccion(async (db) => {
+    for (const [prod, cat] of cambios) {
+      const r = await db.query(
+        `UPDATE productos SET categoria_id = $2, actualizado_en = now()
+          WHERE id = $1 AND activo AND categoria_id IS NULL AND EXISTS (SELECT 1 FROM categorias WHERE id = $2)`,
+        [prod, cat]);
+      hechos += r.rowCount ?? 0;
+    }
+  }, { usuarioId: admin.id, motivo: 'EDICION' });
+  revalidatePath('/categorias');
+  revalidatePath('/productos');
+  volver('ok=' + encodeURIComponent(hechos === 1 ? 'Se le puso categoría a 1 producto.' : `Se le puso categoría a ${hechos} productos.`) + '#sin-categoria');
 }

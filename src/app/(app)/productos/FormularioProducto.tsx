@@ -256,6 +256,16 @@ export function FormularioProducto({ inicial, categorias }: Props) {
           )}
         </div>
 
+        {esNuevo && (
+          <div>
+            <label htmlFor="vencimiento">Fecha de vencimiento (opcional)</label>
+            <input id="vencimiento" name="vencimiento" type="date" defaultValue={v('vencimiento')} min="2000-01-01" max="2100-12-31"
+                   style={{ maxWidth: '14rem' }} {...marca('vencimiento')} />
+            <p className="ayuda">Se guarda para la cantidad que tienes. Si después llega mercancía con otra fecha, la pones en «Entró mercancía».</p>
+            {err('vencimiento') && <p className="error-campo">{err('vencimiento')}</p>}
+          </div>
+        )}
+
         <SelectorImagen actual={v('imagenUrl') || v('imagenCatalogo') || null} error={err('imagen')} perdida={v('imagenPerdida') === '1'} />
         {v('imagenCatalogo') && !v('imagenUrl') && <p className="ayuda">Se guardará la foto del catálogo, salvo que elijas otra.</p>}
       </div>

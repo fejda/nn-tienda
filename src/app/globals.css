@@ -547,3 +547,6 @@ input, select, textarea { border-color: #cdd5d1; }
 /* Login: casilla para mostrar la clave */
 .ver-clave { display: flex; align-items: center; gap: .45rem; font-weight: 400; color: var(--suave); margin-top: .4rem; cursor: pointer; }
 .ver-clave input { width: auto; margin: 0; }
+
+/* Buscador en vivo de productos */
+.buscador .buscando { align-self: center; color: var(--suave); font-size: .85rem; }

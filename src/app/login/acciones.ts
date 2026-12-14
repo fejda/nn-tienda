@@ -6,8 +6,8 @@ import { z } from 'zod';
 import { unaFila, consulta } from '@/lib/db';
 import { crearSesion, borrarSesion } from '@/lib/sesion';
 
-const MAX_INTENTOS = 5;
-const MINUTOS_BLOQUEO = 15;
+const MAX_INTENTOS = 10;
+const MINUTOS_BLOQUEO = 1;
 
 // Hash de una clave cualquiera: se compara aunque el usuario no exista,
 // para que la respuesta tarde lo mismo y no se pueda adivinar qué usuarios existen.
@@ -22,7 +22,7 @@ export type EstadoLogin = { error?: string };
 
 export async function iniciarSesion(_previo: EstadoLogin, form: FormData): Promise<EstadoLogin> {
   const datos = esquema.safeParse({ username: form.get('username'), password: form.get('password') });
-  const mensajeGenerico = 'Usuario o clave incorrectos. Después de 5 intentos fallidos la cuenta se bloquea 15 minutos.';
+  const mensajeGenerico = 'Usuario o clave incorrectos. Después de 10 intentos fallidos la cuenta se bloquea 1 minuto.';
   if (!datos.success) return { error: mensajeGenerico };
 
   const u = await unaFila<{
@@ -41,7 +41,7 @@ export async function iniciarSesion(_previo: EstadoLogin, form: FormData): Promi
   if (!u || !u.activo || u.bloqueado) return { error: mensajeGenerico };
 
   if (!claveCorrecta) {
-    // Suma un intento fallido; al llegar a 5 bloquea la cuenta 15 minutos.
+    // Suma un intento fallido; al llegar a 10 bloquea la cuenta 1 minuto.
     // Si había un bloqueo que ya venció, se empieza a contar de nuevo.
     const intentos = (u.bloqueo_vencido ? 0 : u.intentos_fallidos) + 1;
     const bloquear = intentos >= MAX_INTENTOS;

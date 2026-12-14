@@ -5,6 +5,7 @@ import { buscarProductos, estaAgotado, listarCategorias, stockBajo, type FiltroS
 import { pesos, stockLegible } from '@/lib/numeros';
 import { BotonImprimir } from '@/components/BotonImprimir';
 import { Miniatura } from '@/components/Miniatura';
+import { BuscadorProductos } from './BuscadorProductos';
 
 export const metadata: Metadata = { title: 'Productos' };
 
@@ -36,19 +37,8 @@ export default async function PaginaProductos({ searchParams }: Props) {
       {sp.guardado && <p className="mensaje ok">Producto guardado.</p>}
       {sp.desactivado && <p className="mensaje ok">Producto quitado de la lista. Sus ventas anteriores se conservan.</p>}
 
-      <form className="buscador" role="search">
-        <input name="q" defaultValue={texto} placeholder="Buscar por nombre o código" aria-label="Buscar" />
-        <select name="categoria" defaultValue={categoriaId ?? ''} aria-label="Categoría">
-          <option value="">Todas las categorías</option>
-          {categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
-        </select>
-        <select name="filtro" defaultValue={filtro} aria-label="Existencias">
-          <option value="todos">Todos</option>
-          <option value="bajos">Quedan pocos</option>
-          <option value="agotados">Agotados</option>
-        </select>
-        <button type="submit">Buscar</button>
-      </form>
+      <BuscadorProductos texto={texto} categoriaId={categoriaId} filtro={filtro}
+        categorias={categorias.map((c) => ({ id: c.id, nombre: c.nombre }))} />
 
       {productos.length === 0 ? (
         <p className="vacio panel">

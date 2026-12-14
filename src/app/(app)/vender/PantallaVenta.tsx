@@ -198,7 +198,7 @@ export function PantallaVenta({ reciboAutomatico = false, esAdmin = false, marge
 
   // Busca mientras se escribe, con una pequeña pausa para no consultar en cada tecla
   useEffect(() => {
-    const t = setTimeout(() => { if (texto.trim().length >= 2) buscar(texto); else setResultados([]); }, 250);
+    const t = setTimeout(() => { if (texto.trim().length >= 1) buscar(texto); else setResultados([]); }, 200);
     return () => clearTimeout(t);
   }, [texto, buscar]);
 

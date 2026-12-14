@@ -103,21 +103,55 @@ export function stockBajo(p: Producto): boolean {
 
 export type FiltroStock = 'todos' | 'bajos' | 'agotados';
 
-/** Busca por nombre o por código (de unidad o de empaque). */
+const CON_TILDE = 'áàäâãÁÀÄÂÃéèëêÉÈËÊíìïîÍÌÏÎóòöôõÓÒÖÔÕúùüûÚÙÜÛñÑçÇ';
+const SIN_TILDE = 'aaaaaaaaaaeeeeeeeeiiiiiiiioooooooooouuuuuuuunncc';
+
+/** Texto en minúsculas y sin tildes, para comparar como lo hace la base. */
+export function normalizarBusqueda(texto: string): string {
+  return texto.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+}
+
+/** Palabras sueltas de la búsqueda, sin tildes ni mayúsculas (máximo 8). */
+export function palabrasBusqueda(texto: string): string[] {
+  return normalizarBusqueda(texto).split(/\s+/).filter(Boolean).slice(0, 8);
+}
+
+/** Escapa % y _ para usarlos tal cual dentro de LIKE. */
+function escaparLike(w: string): string {
+  return w.replace(/[\\%_]/g, (c) => '\\' + c);
+}
+
+/**
+ * Busca por nombre o por código (de unidad o de empaque).
+ * Cada palabra escrita tiene que aparecer en el nombre (o laboratorio, principio activo o SKU),
+ * en cualquier orden y sin importar tildes ni mayúsculas: "500 acetaminofen" encuentra "Acetaminofén 500 mg".
+ */
 export async function buscarProductos(opciones: {
   texto?: string; categoriaId?: number | null; filtro?: FiltroStock; limite?: number;
 }): Promise<Producto[]> {
   const texto = (opciones.texto ?? '').trim();
   const params: unknown[] = [];
   const condiciones = ['p.activo = TRUE'];
+  let orden = 'lower(p.nombre)';
 
   if (texto) {
-    params.push(`%${texto.toLowerCase()}%`, texto);
-    condiciones.push(`(lower(p.nombre) LIKE $${params.length - 1}
-                      OR lower(coalesce(p.principio_activo, '')) LIKE $${params.length - 1}
-                      OR lower(coalesce(p.laboratorio, '')) LIKE $${params.length - 1}
-                      OR p.codigo_barras = $${params.length} OR p.codigo_barras_caja = $${params.length}
-                      OR lower(p.sku) = lower($${params.length}))`);
+    const palabras = palabrasBusqueda(texto);
+    const campo = `lower(translate(p.nombre || ' ' || coalesce(p.principio_activo, '') || ' '
+                     || coalesce(p.laboratorio, '') || ' ' || coalesce(p.sku, ''), '${CON_TILDE}', '${SIN_TILDE}'))`;
+    const porPalabra = palabras.map((w) => {
+      params.push(`%${escaparLike(w)}%`);
+      return `${campo} LIKE $${params.length}`;
+    });
+    params.push(texto);
+    const exacto = `$${params.length}`;
+    condiciones.push(`((${porPalabra.join(' AND ') || 'FALSE'})
+                      OR p.codigo_barras = ${exacto} OR p.codigo_barras_caja = ${exacto}
+                      OR lower(p.sku) = lower(${exacto}))`);
+    // Primero los que empiezan por la primera palabra escrita
+    if (palabras.length) {
+      params.push(`${escaparLike(palabras[0])}%`);
+      orden = `(${campo} LIKE $${params.length}) DESC, lower(p.nombre)`;
+    }
   }
   if (opciones.categoriaId) {
     params.push(opciones.categoriaId);
@@ -131,7 +165,7 @@ export async function buscarProductos(opciones: {
 
   const filas = await consulta<FilaProducto>(
     `${SELECT_PRODUCTO} WHERE ${condiciones.join(' AND ')}
-      ORDER BY lower(p.nombre) LIMIT $${params.length}`,
+      ORDER BY ${orden} LIMIT $${params.length}`,
     params,
   );
   return filas.map(aProducto);

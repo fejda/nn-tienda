@@ -50,7 +50,7 @@ export function FormularioProducto({ inicial, categorias }: Props) {
   // Producto nuevo que llega con un código (por ejemplo, escaneado en la venta): se busca en el catálogo
   const [codigoEscaneado, setCodigoEscaneado] = useState<string | undefined>(!inicial.id && inicial.codigoBarras ? inicial.codigoBarras : undefined);
   const [verDrogueria, setVerDrogueria] = useState(
-    !!(v('laboratorio') || v('registroSanitario') || v('principioActivo') || v('cum') || marcado('requiereFormula')),
+    !!(v('laboratorio') || marcado('requiereFormula')),
   );
   const esNuevo = !inicial.id;
 
@@ -166,6 +166,10 @@ export function FormularioProducto({ inicial, categorias }: Props) {
       {estado.general && <p className="mensaje error" role="alert">{estado.general}</p>}
       <input type="hidden" name="id" value={v('id')} />
       <input type="hidden" name="imagenCatalogo" value={v('imagenCatalogo')} />
+      {/* Ya no se muestran (no hacen falta), pero se guardan como estaban para no perder datos */}
+      {['sku', 'registroSanitario', 'principioActivo', 'formaFarmaceutica', 'cum'].map((c) => (
+        <input key={c} type="hidden" name={c} value={v(c)} />
+      ))}
 
       {esNuevo && <BuscadorCatalogo alElegir={usarCatalogo} codigoInicial={codigoEscaneado} />}
       {llenado && (
@@ -330,7 +334,7 @@ export function FormularioProducto({ inicial, categorias }: Props) {
 
       <details className="plegable" open={conError('categoriaNueva', 'sku', 'unidadMedida', 'umbral', 'descripcion') || esLitros}>
         <summary>
-          <span>Categoría, código interno y aviso</span>
+          <span>Categoría y aviso de pocas unidades</span>
           <small>{categorias.find((c) => String(c.id) === categoria)?.nombre ?? (categoria === 'nueva' ? 'Categoría nueva' : 'Sin categoría')}</small>
         </summary>
         <div className="rejilla-2">
@@ -347,12 +351,6 @@ export function FormularioProducto({ inicial, categorias }: Props) {
                      placeholder="Ej.: Aseo, Comida, Droguería" style={{ marginTop: '.5rem' }} />
             )}
             {err('categoriaNueva') && <p className="error-campo">{err('categoriaNueva')}</p>}
-          </div>
-          <div>
-            <label htmlFor="sku">Código interno</label>
-            <input id="sku" name="sku" defaultValue={v('sku')} maxLength={40} {...marca('sku')} autoComplete="off"
-                   placeholder="Ej.: MED-0012" />
-            {err('sku') && <p className="error-campo">{err('sku')}</p>}
           </div>
           <div>
             <label htmlFor="unidadMedida">Se vende por</label>
@@ -373,47 +371,20 @@ export function FormularioProducto({ inicial, categorias }: Props) {
             {err('umbral') && <p className="error-campo">{err('umbral')}</p>}
           </div>
         </div>
-        <p className="ayuda">El aviso no puede ser mayor que lo que hay. Si lo dejas vacío, se usa 5.</p>
+        <p className="ayuda">El aviso debe ser menor que la cantidad que tienes. Si lo dejas vacío, se usa 5 (o uno menos de lo que hay, si tienes 5 o menos).</p>
         <label htmlFor="descripcion">Para qué sirve / notas</label>
         <textarea id="descripcion" name="descripcion" defaultValue={v('descripcion')} rows={2} maxLength={2000} {...marca('descripcion')} />
         {err('descripcion') && <p className="error-campo">{err('descripcion')}</p>}
       </details>
 
-      <details className="plegable" open={verDrogueria || conError('laboratorio', 'registroSanitario', 'principioActivo', 'formaFarmaceutica', 'cum')}>
+      <details className="plegable" open={verDrogueria || conError('laboratorio')}>
         <summary>
-          <span>Datos de droguería</span>
-          <small>Laboratorio, INVIMA, fórmula médica</small>
+          <span>Laboratorio y fórmula médica</span>
+          <small>Para droguería</small>
         </summary>
-        <div className="rejilla-2">
-          <div>
-            <label htmlFor="laboratorio">Laboratorio o marca</label>
-            <input id="laboratorio" name="laboratorio" defaultValue={v('laboratorio')} maxLength={150} {...marca('laboratorio')} />
-            {err('laboratorio') && <p className="error-campo">{err('laboratorio')}</p>}
-          </div>
-          <div>
-            <label htmlFor="registroSanitario">Registro sanitario (INVIMA)</label>
-            <input id="registroSanitario" name="registroSanitario" defaultValue={v('registroSanitario')} maxLength={60}
-                   placeholder="Ej.: INVIMA 2023M-015015-R3" {...marca('registroSanitario')} />
-            {err('registroSanitario') && <p className="error-campo">{err('registroSanitario')}</p>}
-          </div>
-          <div>
-            <label htmlFor="principioActivo">Principio activo y concentración</label>
-            <input id="principioActivo" name="principioActivo" defaultValue={v('principioActivo')} maxLength={300}
-                   placeholder="Ej.: Acetaminofén 500 mg" {...marca('principioActivo')} />
-            {err('principioActivo') && <p className="error-campo">{err('principioActivo')}</p>}
-          </div>
-          <div>
-            <label htmlFor="formaFarmaceutica">Forma farmacéutica</label>
-            <input id="formaFarmaceutica" name="formaFarmaceutica" defaultValue={v('formaFarmaceutica')} maxLength={100}
-                   placeholder="Ej.: Tableta, jarabe, crema" {...marca('formaFarmaceutica')} />
-            {err('formaFarmaceutica') && <p className="error-campo">{err('formaFarmaceutica')}</p>}
-          </div>
-          <div>
-            <label htmlFor="cum">CUM (código único de medicamento)</label>
-            <input id="cum" name="cum" defaultValue={v('cum')} maxLength={30} {...marca('cum')} />
-            {err('cum') && <p className="error-campo">{err('cum')}</p>}
-          </div>
-        </div>
+        <label htmlFor="laboratorio">Laboratorio o marca</label>
+        <input id="laboratorio" name="laboratorio" defaultValue={v('laboratorio')} maxLength={150} {...marca('laboratorio')} />
+        {err('laboratorio') && <p className="error-campo">{err('laboratorio')}</p>}
         <label className="check">
           <input type="checkbox" name="requiereFormula" defaultChecked={marcado('requiereFormula')} />
           Se vende solo con fórmula médica (aparece un aviso al venderlo)

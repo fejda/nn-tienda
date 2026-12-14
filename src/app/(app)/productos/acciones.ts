@@ -77,6 +77,11 @@ function enUnidades(milesimas: number, unidad: UnidadMedida): string {
   return unidad === 'UND' ? `${cantidad(milesimas)} und` : `${cantidad(milesimas)} ${NOMBRE_UNIDAD[unidad]}`;
 }
 
+/** Aviso por defecto: 5, pero siempre menor que lo que hay (uno menos si hay 5 o menos; 0 si no hay nada). */
+function umbralPorDefecto(stock: number): number {
+  return Math.max(0, Math.min(5000, stock - 1000));
+}
+
 /** Crear o editar un producto. Solo el administrador. */
 export async function guardarProducto(previo: EstadoProducto, form: FormData): Promise<EstadoProducto> {
   const admin = await requerirAdmin();
@@ -224,12 +229,12 @@ export async function guardarProducto(previo: EstadoProducto, form: FormData): P
     if (r.ok) stock = r.valor; else errores.stock = r.error;
   }
 
-  // Aviso de pocas unidades: no puede ser mayor que lo que hay ahora.
-  // Vacío = 5 (o lo que haya, si hay menos de 5).
+  // Aviso de pocas unidades: tiene que ser MENOR que lo que hay ahora (si es igual o mayor, ya estaría avisando).
+  // Vacío = 5, o uno menos de lo que hay si hay 5 o menos (0 si no hay nada).
   let umbral: number | null = null;
   const textoUmbral = leer(form, 'umbral');
   const rUmbral = leerCantidad(textoUmbral, 'el aviso de pocas unidades', { entero: porPieza });
-  if (textoUmbral.trim() === '') umbral = stock === null ? null : Math.min(5000, stock);
+  if (textoUmbral.trim() === '') umbral = stock === null ? null : umbralPorDefecto(stock);
   else if (!rUmbral.ok) errores.umbral = rUmbral.error;
   else umbral = rUmbral.valor;
 
@@ -237,11 +242,15 @@ export async function guardarProducto(previo: EstadoProducto, form: FormData): P
     // Al editar solo se revisa si cambió el aviso o el inventario: es normal que, con las ventas,
     // queden menos unidades que el aviso (justo para eso es el aviso).
     const cambio = !actual || actual.umbral !== umbral || actual.stock !== stock;
-    if (cambio && umbral > stock) {
+    const problema = stock > 0 ? umbral >= stock : umbral > 0;
+    if (cambio && problema) {
       const hay = tieneEmpaque && unidadesPorCaja
         ? stockLegible(stock, 'UND', unidadesPorCaja, nombreEmpaque)
         : enUnidades(stock, d.unidadMedida);
-      errores.umbral = `El aviso no puede ser mayor que lo que hay ahora: hay ${hay} y escribiste ${enUnidades(umbral, d.unidadMedida)}. Escribe ${cantidad(stock)} o menos.`;
+      errores.umbral = stock <= 0
+        ? `No hay unidades disponibles, así que el aviso debe ser 0 (o déjalo vacío).`
+        : `El aviso debe ser menor que lo que hay: hay ${hay} y escribiste ${enUnidades(umbral, d.unidadMedida)}. ` +
+          (porPieza ? `Escribe ${cantidad(Math.max(0, stock - 1000))} o menos.` : `Escribe menos de ${cantidad(stock)}.`);
     }
   }
 
@@ -478,7 +487,7 @@ export async function crearProductoRapido(previo: EstadoRapido, form: FormData):
     return { errores, general: resumenErrores(errores), intento };
   }
   const stock = rStock.valor;
-  const umbral = Math.min(5000, stock);
+  const umbral = umbralPorDefecto(stock);
 
   let id: number;
   try {

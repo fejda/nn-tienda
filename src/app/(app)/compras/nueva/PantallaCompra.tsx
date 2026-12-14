@@ -1,5 +1,6 @@
 'use client';
 
+import { useCodigoRepetido } from '@/components/useCodigoRepetido';
 import { useMemo, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { buscarProductoCompra, guardarCompra, leerFacturaSubida, prepararRevision } from '../acciones';
@@ -422,6 +423,7 @@ function RenglonEditable({ n, r, cambiar, quitar, categorias, margen, conError }
   categorias: { id: number; nombre: string }[]; margen: number; conError: boolean;
 }) {
   const [buscar, setBuscar] = useState(false);
+  const codigoRepetido = useCodigoRepetido(r.accion === 'crear' ? r.nuevo.codigo : '');
   const [texto, setTexto] = useState('');
   const [resultados, setResultados] = useState<ProductoCompra[]>([]);
   const [buscando, iniciar] = useTransition();
@@ -593,8 +595,9 @@ function RenglonEditable({ n, r, cambiar, quitar, categorias, margen, conError }
                   <input id={`nom-${r.clave}`} value={r.nuevo.nombre} maxLength={150}
                          onChange={(e) => cambiar((x) => ({ nuevo: { ...x.nuevo, nombre: e.target.value } }))} /></div>
                 <div><label htmlFor={`cod-${r.clave}`}>Código de barras (opcional)</label>
-                  <input id={`cod-${r.clave}`} value={r.nuevo.codigo} maxLength={64}
-                         onChange={(e) => cambiar((x) => ({ nuevo: { ...x.nuevo, codigo: e.target.value } }))} /></div>
+                  <input id={`cod-${r.clave}`} value={r.nuevo.codigo} maxLength={64} aria-invalid={!!codigoRepetido}
+                         onChange={(e) => cambiar((x) => ({ nuevo: { ...x.nuevo, codigo: e.target.value } }))} />
+                  {codigoRepetido && <p className="error-campo">{codigoRepetido} Elige ese producto en vez de crear uno nuevo.</p>}</div>
                 <div>
                   <label className="check">
                     <input type="checkbox" checked={r.nuevo.vendePorUnidad}

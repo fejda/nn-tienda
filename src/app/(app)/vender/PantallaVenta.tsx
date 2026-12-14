@@ -1,5 +1,6 @@
 'use client';
 
+import { useCodigoRepetido } from '@/components/useCodigoRepetido';
 import { useActionState, useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -694,7 +695,8 @@ function NuevoRapido({ texto, margenSugerido, alCancelar, alGuardar }: {
   const [fotosInternet, setFotosInternet] = useState<string[]>([]);
   const [buscandoFotos, setBuscandoFotos] = useState(false);
   const [buscandoCatalogo, setBuscandoCatalogo] = useState(esCodigo);
-  const err = (c: string) => estado.errores?.[c];
+  const repetido = useCodigoRepetido(codigo);
+  const err = (c: string) => (c === 'codigoBarras' && repetido) || estado.errores?.[c];
 
   // Producto recién guardado: pasa a la venta (una sola vez)
   const avisado = useRef<number | null>(null);
@@ -759,6 +761,7 @@ function NuevoRapido({ texto, margenSugerido, alCancelar, alGuardar }: {
         <Link href={`/productos/nuevo${esCodigo ? `?codigo=${encodeURIComponent(texto)}` : ''}`}>el formulario completo</Link>.
       </p>
       {estado.general && <p className="mensaje error" role="alert">{estado.general}</p>}
+      {!estado.general && repetido && <p className="mensaje error" role="alert">{repetido}</p>}
       {buscandoCatalogo && <p className="ayuda">Buscando el nombre y la foto de este código…</p>}
       {!buscandoCatalogo && esCodigo && halladoEn && (
         <p className="ayuda">Nombre tomado de {halladoEn}{fotoCatalogo ? ', con su foto' : '; no trae foto, queda la imagen por defecto'}. Revisa que esté bien.</p>

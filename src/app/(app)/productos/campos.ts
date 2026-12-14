@@ -94,12 +94,21 @@ export const ETIQUETAS: Record<string, string> = {
   umbral: 'Avisarme cuando queden',
 };
 
-/** "No se guardó. Revisa: Precio por unidad y Avisarme cuando queden." */
+function enLista(nombres: string[]): string {
+  return nombres.length === 1 ? nombres[0] : `${nombres.slice(0, -1).join(', ')} y ${nombres[nombres.length - 1]}`;
+}
+
+/**
+ * "No se guardó. Revisa: Precio por unidad y Avisarme cuando queden."
+ * Si hay un problema con un código de barras (por ejemplo, repetido), ese aviso va primero y completo.
+ */
 export function resumenErrores(errores: Record<string, string>): string {
-  const nombres = [...new Set(Object.keys(errores).map((c) => ETIQUETAS[c] ?? c))];
-  if (nombres.length === 0) return '';
-  const lista = nombres.length === 1
-    ? nombres[0]
-    : `${nombres.slice(0, -1).join(', ')} y ${nombres[nombres.length - 1]}`;
-  return `No se guardó. Revisa: ${lista}.`;
+  const codigos = ['codigoBarras', 'codigoBarrasCaja'].filter((c) => errores[c]);
+  const resto = [...new Set(Object.keys(errores).filter((c) => !codigos.includes(c)).map((c) => ETIQUETAS[c] ?? c))];
+  if (codigos.length) {
+    const primero = `No se guardó. ${codigos.map((c) => errores[c]).join(' ')}`;
+    return resto.length ? `${primero} También revisa: ${enLista(resto)}.` : primero;
+  }
+  if (resto.length === 0) return '';
+  return `No se guardó. Revisa: ${enLista(resto)}.`;
 }

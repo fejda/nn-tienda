@@ -550,3 +550,10 @@ input, select, textarea { border-color: #cdd5d1; }
 
 /* Buscador en vivo de productos */
 .buscador .buscando { align-self: center; color: var(--suave); font-size: .85rem; }
+
+/* Casilla con error: borde y fondo en rojo */
+input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="true"] {
+  border-color: var(--peligro);
+  background: var(--peligro-claro);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--peligro) 18%, transparent);
+}

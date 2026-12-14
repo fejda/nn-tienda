@@ -1,5 +1,6 @@
 'use client';
 
+import { useCodigoRepetido } from '@/components/useCodigoRepetido';
 import { useActionState, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { guardarProducto, type EstadoProducto } from './acciones';
@@ -24,7 +25,13 @@ export function FormularioProducto({ inicial, categorias }: Props) {
   const v = (campo: string) => llenado?.[campo] ?? estado.valores?.[campo] ?? inicial[campo] ?? '';
   const marcado = (campo: string) =>
     llenado ? llenado[campo] === 'on' : estado.valores ? estado.valores[campo] === 'on' : inicial[campo] === 'on';
-  const err = (campo: string) => estado.errores?.[campo];
+  // Código de barras repetido: se avisa mientras se escribe o escanea, sin esperar a guardar
+  const [codigos, setCodigos] = useState({ codigoBarras: v('codigoBarras'), codigoBarrasCaja: v('codigoBarrasCaja') });
+  const idActual = inicial.id ? Number(inicial.id) : null;
+  const repetidoUnidad = useCodigoRepetido(codigos.codigoBarras, idActual);
+  const repetidoCaja = useCodigoRepetido(codigos.codigoBarrasCaja, idActual);
+  const vivo: Record<string, string | null> = { codigoBarras: repetidoUnidad, codigoBarrasCaja: repetidoCaja };
+  const err = (campo: string) => vivo[campo] ?? estado.errores?.[campo];
   // Marca el campo con error (para lectores de pantalla y para llevar el cursor al primero)
   const marca = (campo: string) => (err(campo) ? { 'aria-invalid': true as const } : {});
   const formulario = useRef<HTMLFormElement>(null);
@@ -32,7 +39,9 @@ export function FormularioProducto({ inicial, categorias }: Props) {
   // Si hubo errores, lleva la pantalla y el cursor al primer campo con problema
   useEffect(() => {
     if (!estado.errores) return;
-    const primero = formulario.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+    const primero = formulario.current?.querySelector<HTMLElement>(
+      '#codigoBarras[aria-invalid="true"], #codigoBarrasCaja[aria-invalid="true"]',
+    ) ?? formulario.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
     if (primero) {
       primero.closest('details')?.setAttribute('open', '');
       primero.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -88,6 +97,7 @@ export function FormularioProducto({ inicial, categorias }: Props) {
     }
     setUnidad('UND');
     if (s.fuente === 'INVIMA') setVerDrogueria(true);
+    setCodigos({ codigoBarras: n.codigoBarras ?? '', codigoBarrasCaja: n.codigoBarrasCaja ?? '' });
     setRelleno((r) => ({ intento: estado.intento ?? 0, version: (r?.version ?? 0) + 1, valores: n }));
   }
   const porPieza = unidad === 'UND';
@@ -150,6 +160,7 @@ export function FormularioProducto({ inicial, categorias }: Props) {
   function ponerCodigo(campo: string, valor: string) {
     const input = document.getElementById(campo) as HTMLInputElement | null;
     if (input) input.value = valor;
+    setCodigos((c) => ({ ...c, [campo]: valor }));
     setEscaneando(null);
     // Producto nuevo sin nombre: se busca ese código en el catálogo
     const nombre = document.getElementById('nombre') as HTMLInputElement | null;
@@ -164,6 +175,9 @@ export function FormularioProducto({ inicial, categorias }: Props) {
   return (
     <form ref={formulario} action={accion} key={`${estado.intento ?? 0}-${llenado ? relleno!.version : 0}`} className="panel formulario-producto" noValidate>
       {estado.general && <p className="mensaje error" role="alert">{estado.general}</p>}
+      {!estado.general && (repetidoUnidad || repetidoCaja) && (
+        <p className="mensaje error" role="alert">{repetidoUnidad ?? repetidoCaja}</p>
+      )}
       <input type="hidden" name="id" value={v('id')} />
       <input type="hidden" name="imagenCatalogo" value={v('imagenCatalogo')} />
       {/* Ya no se muestran (no hacen falta), pero se guardan como estaban para no perder datos */}
@@ -188,6 +202,7 @@ export function FormularioProducto({ inicial, categorias }: Props) {
         <label htmlFor="codigoBarras">Código de barras {conEmpaque ? 'de la unidad ' : ''}(opcional)</label>
         <div className="fila">
           <input id="codigoBarras" name="codigoBarras" defaultValue={v('codigoBarras')} maxLength={64} {...marca('codigoBarras')}
+                 onChange={(e) => setCodigos((c) => ({ ...c, codigoBarras: e.target.value }))}
                  autoComplete="off" placeholder="Escanéalo o escríbelo" style={{ flex: 1 }} />
           <button type="button" className="secundario" onClick={() => setEscaneando('codigoBarras')}>Cámara</button>
         </div>
@@ -289,6 +304,7 @@ export function FormularioProducto({ inicial, categorias }: Props) {
               <label htmlFor="codigoBarrasCaja">Código de barras del {empaque || 'empaque'} (opcional)</label>
               <div className="fila">
                 <input id="codigoBarrasCaja" name="codigoBarrasCaja" defaultValue={v('codigoBarrasCaja')} maxLength={64} {...marca('codigoBarrasCaja')}
+                       onChange={(e) => setCodigos((c) => ({ ...c, codigoBarrasCaja: e.target.value }))}
                        autoComplete="off" style={{ flex: 1 }} />
                 <button type="button" className="secundario" onClick={() => setEscaneando('codigoBarrasCaja')}>Cámara</button>
               </div>

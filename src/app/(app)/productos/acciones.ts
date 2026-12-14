@@ -13,7 +13,9 @@ import { productoPorId } from '@/lib/productos';
 import { esFechaValida } from '@/lib/fechas';
 import { ajustarLotesAlStock } from '@/lib/lotes';
 import { descargarImagenCatalogo } from '@/lib/catalogo';
+import { leerMargen, MARGEN_MAXIMO } from '@/lib/ganancia';
 import { aNumero, citar, leerCantidad, leerDinero, mayuscula, resumenErrores } from './campos';
+import type { ProductoVenta } from '../vender/tipos';
 
 /** Lo que devuelve el formulario si algo está mal: errores por campo y lo que se escribió. */
 export type EstadoProducto = {
@@ -200,6 +202,13 @@ export async function guardarProducto(previo: EstadoProducto, form: FormData): P
   else if (costoDeEmpaque && unidadesPorCaja) costoUnidad = Math.round(rCosto.valor / unidadesPorCaja);
   else if (!costoDeEmpaque) costoUnidad = rCosto.valor;
 
+  // % de ganancia: queda guardado en el producto y se usa al llegar las facturas
+  const textoMargen = leer(form, 'margen');
+  const margen = leerMargen(textoMargen);
+  if (Number.isNaN(margen)) {
+    errores.margen = `"${citar(textoMargen)}" no es un porcentaje válido. Escribe un número de 0 a ${MARGEN_MAXIMO}, por ejemplo 30.`;
+  }
+
   // Stock: con empaque se escribe "cajas + sueltas"; si no, una sola cantidad
   let stock: number | null = null;
   if (tieneEmpaque) {
@@ -257,7 +266,7 @@ export async function guardarProducto(previo: EstadoProducto, form: FormData): P
     nombreEmpaque, unidadesPorCaja, precioCaja === null ? null : centavosATexto(precioCaja), codigoCaja,
     milesimasATexto(stock), milesimasATexto(umbral), d.descripcion,
   ];
-  const datosDrogueria = [d.laboratorio, d.registroSanitario, d.principioActivo, d.formaFarmaceutica, d.cum, d.requiereFormula];
+  const datosDrogueria = [d.laboratorio, d.registroSanitario, d.principioActivo, d.formaFarmaceutica, d.cum, d.requiereFormula, margen];
 
   let id: number;
   try {
@@ -280,8 +289,8 @@ export async function guardarProducto(previo: EstadoProducto, form: FormData): P
                                   costo_unidad, nombre_empaque, unidades_por_caja, precio_caja,
                                   codigo_barras_caja, stock, umbral_stock_bajo, descripcion, categoria_id,
                                   laboratorio, registro_sanitario, principio_activo, forma_farmaceutica, cum,
-                                  requiere_formula)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING id`,
+                                  requiere_formula, margen)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21) RETURNING id`,
           [...filaValores, categoriaId, ...datosDrogueria],
         );
         productoId = Number(r.rows[0].id);
@@ -291,8 +300,8 @@ export async function guardarProducto(previo: EstadoProducto, form: FormData): P
                   precio_unidad=$5, costo_unidad=$6, nombre_empaque=$7, unidades_por_caja=$8, precio_caja=$9,
                   codigo_barras_caja=$10, stock=$11, umbral_stock_bajo=$12, descripcion=$13, categoria_id=$14,
                   laboratorio=$15, registro_sanitario=$16, principio_activo=$17, forma_farmaceutica=$18, cum=$19,
-                  requiere_formula=$20, actualizado_en=now()
-            WHERE id=$21 AND activo = TRUE RETURNING id`,
+                  requiere_formula=$20, margen=$21, actualizado_en=now()
+            WHERE id=$22 AND activo = TRUE RETURNING id`,
           [...filaValores, categoriaId, ...datosDrogueria, d.id],
         );
         if (r.rowCount === 0) throw new Error('NO_EXISTE');
@@ -391,4 +400,109 @@ export async function desactivarProducto(form: FormData): Promise<void> {
   }
   revalidatePath('/productos');
   redirect('/productos?desactivado=1');
+}
+
+/** Lo que devuelve el formulario rápido de la venta. */
+export type EstadoRapido = {
+  errores?: Record<string, string>;
+  general?: string;
+  producto?: ProductoVenta;
+  intento?: number;
+};
+
+/**
+ * Guardar desde la pantalla de venta un producto que no estaba en el inventario
+ * (por ejemplo, se escaneó un código que no existe). Solo el administrador.
+ * Se crea por unidad; luego se puede completar en Productos (caja, categoría, datos de droguería…).
+ */
+export async function crearProductoRapido(previo: EstadoRapido, form: FormData): Promise<EstadoRapido> {
+  await requerirAdmin();
+  const intento = (previo.intento ?? 0) + 1;
+  const errores: Record<string, string> = {};
+
+  const nombre = leer(form, 'nombre').trim();
+  if (!nombre) errores.nombre = 'Escribe el nombre del producto.';
+  else if (nombre.length > 150) errores.nombre = 'El nombre es muy largo (máximo 150 caracteres).';
+
+  const c = codigo('el código de barras').safeParse(leer(form, 'codigoBarras'));
+  const codigoBarras = c.success ? c.data : null;
+  if (!c.success) errores.codigoBarras = c.error.issues[0].message;
+
+  const rCosto = leerDinero(leer(form, 'costo'), 'el costo', { siVacio: 0 });
+  if (!rCosto.ok) errores.costo = rCosto.error;
+  const textoMargen = leer(form, 'margen');
+  const margen = leerMargen(textoMargen);
+  if (Number.isNaN(margen)) errores.margen = `"${citar(textoMargen)}" no es un porcentaje válido. Escribe un número de 0 a ${MARGEN_MAXIMO}, por ejemplo 30.`;
+  const rPrecio = leerDinero(leer(form, 'precioUnidad'), 'el precio de venta', { mayorQueCero: true });
+  if (!rPrecio.ok) errores.precioUnidad = rPrecio.error;
+  const rStock = leerCantidad(leer(form, 'stock'), 'la cantidad que hay', { entero: true });
+  if (!rStock.ok) errores.stock = rStock.error;
+  else if (rStock.valor <= 0) errores.stock = 'Escribe cuántas unidades hay ahora (contando la que vas a vender); debe ser 1 o más.';
+
+  // Foto: la elegida o tomada con la cámara, o la del catálogo
+  let imagen: { tipo: string; datos: Buffer } | null = null;
+  const archivo = form.get('imagen');
+  if (archivo instanceof File && archivo.size > 0) {
+    if (archivo.size > MAX_BYTES_IMAGEN) {
+      errores.imagen = `La foto pesa ${tamanoLegible(archivo.size)} y el máximo es ${tamanoLegible(MAX_BYTES_IMAGEN)}. Elige otra o tómala de nuevo con la cámara.`;
+    } else {
+      const datos = Buffer.from(await archivo.arrayBuffer());
+      const tipo = detectarTipoImagen(datos);
+      if (tipo) imagen = { tipo, datos };
+      else errores.imagen = `"${citar(archivo.name)}" no es una foto JPG, PNG o WEBP.`;
+    }
+  } else if (leer(form, 'imagenCatalogo')) {
+    imagen = await descargarImagenCatalogo(leer(form, 'imagenCatalogo'));
+  }
+
+  if (codigoBarras && !errores.codigoBarras) {
+    const otro = await unaFila<{ nombre: string; activo: boolean }>(
+      'SELECT nombre, activo FROM productos WHERE codigo_barras = $1 OR codigo_barras_caja = $1', [codigoBarras]);
+    if (otro) {
+      errores.codigoBarras = otro.activo
+        ? `El código ${codigoBarras} ya lo tiene "${otro.nombre}": búscalo en la venta en vez de crearlo.`
+        : `El código ${codigoBarras} lo tiene "${otro.nombre}", un producto que quitaste de la lista. Usa otro código.`;
+    }
+  }
+  if (Object.keys(errores).length > 0 || !rCosto.ok || !rPrecio.ok || !rStock.ok) {
+    return { errores, general: resumenErrores(errores), intento };
+  }
+  const stock = rStock.valor;
+  const umbral = Math.min(5000, stock);
+
+  let id: number;
+  try {
+    id = await transaccion(async (db) => {
+      const r = await db.query<{ id: number }>(
+        `INSERT INTO productos (nombre, codigo_barras, unidad_medida, vende_por_unidad, precio_unidad, costo_unidad,
+                                nombre_empaque, stock, umbral_stock_bajo, margen)
+         VALUES ($1, $2, 'UND', TRUE, $3, $4, 'caja', $5, $6, $7) RETURNING id`,
+        [nombre, codigoBarras, centavosATexto(rPrecio.valor), centavosATexto(rCosto.valor),
+          milesimasATexto(stock), milesimasATexto(umbral), margen],
+      );
+      const productoId = Number(r.rows[0].id);
+      if (imagen) {
+        await db.query('INSERT INTO imagenes_producto (producto_id, tipo, datos) VALUES ($1, $2, $3)', [productoId, imagen.tipo, imagen.datos]);
+        await db.query('UPDATE productos SET imagen_version = extract(epoch FROM now())::int WHERE id = $1', [productoId]);
+      }
+      return productoId;
+    });
+  } catch (e) {
+    if (typeof e === 'object' && e && 'code' in e && e.code === '23505') {
+      return { errores: { codigoBarras: 'Ese código de barras lo acaba de guardar otro producto.' }, general: 'Ese código de barras lo acaba de guardar otro producto. Búscalo en la venta.', intento };
+    }
+    throw e;
+  }
+
+  revalidatePath('/productos');
+  const p = await productoPorId(id);
+  if (!p) return { general: 'No se pudo leer el producto recién guardado. Búscalo en la venta.', intento };
+  return {
+    intento,
+    producto: {
+      id: p.id, nombre: p.nombre, unidadMedida: p.unidadMedida, vendePorUnidad: p.vendePorUnidad, precioUnidad: p.precioUnidad,
+      nombreEmpaque: p.nombreEmpaque, unidadesPorCaja: p.unidadesPorCaja, precioCaja: p.precioCaja, stock: p.stock,
+      imagenVersion: p.imagenVersion, requiereFormula: p.requiereFormula, venceProximo: null, loteVencido: false, agotado: false,
+    },
+  };
 }

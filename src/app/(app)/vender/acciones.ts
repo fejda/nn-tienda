@@ -18,7 +18,9 @@ export async function buscarParaVenta(texto: string): Promise<ProductoVenta[]> {
   await requerirUsuario();
   const t = String(texto ?? '').trim().slice(0, 100);
   if (!t) return [];
-  const productos = (await buscarProductos({ texto: t, limite: 20 })).filter((p) => !estaAgotado(p));
+  // Los agotados también salen (marcados): así se sabe que el producto ya existe y no se crea dos veces
+  const productos = (await buscarProductos({ texto: t, limite: 20 }))
+    .sort((a, b) => Number(estaAgotado(a)) - Number(estaAgotado(b)));
   const vence = await proximoVencimiento(productos.map((p) => p.id));
   const hoy = hoyTienda();
   return productos
@@ -37,6 +39,7 @@ export async function buscarParaVenta(texto: string): Promise<ProductoVenta[]> {
       stock: p.stock,
       imagenVersion: p.imagenVersion,
       coincideCaja: !!p.codigoBarrasCaja && p.codigoBarrasCaja === t,
+      agotado: estaAgotado(p),
     }));
 }
 
@@ -47,6 +50,9 @@ const esquemaVenta = z.object({
       presentacion: z.enum(['UNIDAD', 'CAJA']),
       cantidad: z.number('Hay una cantidad vacía en la cuenta.').int().positive('Hay una cantidad en 0 en la cuenta: corrígela o quita ese producto.')
         .max(9_999_999_000, 'Hay una cantidad demasiado grande en la cuenta. Revisa que no sobren ceros.'),
+      // Precio escrito a mano al vender (centavos). Si no viene, se usa el del producto.
+      precio: z.number('Hay un precio vacío en la cuenta.').int().positive('Hay un precio en 0 en la cuenta: escríbelo o quita ese producto.')
+        .max(99_999_999_999, 'Hay un precio demasiado alto en la cuenta. Revisa que no sobren ceros.').optional(),
     }))
     .min(1, 'La cuenta está vacía: agrega al menos un producto.')
     .max(200, 'La cuenta tiene más de 200 productos distintos. Divídela en dos ventas.'),
@@ -69,7 +75,8 @@ class ErrorVenta extends Error {}
 /**
  * Registra una venta. Todo pasa en UNA transacción:
  * si algo falla (por ejemplo, no alcanza el stock), no se guarda nada.
- * Los precios y totales se calculan AQUÍ en el servidor, nunca se confía en lo que manda el navegador.
+ * Los totales se calculan AQUÍ en el servidor. El precio de cada producto es el guardado, salvo que
+ * quien vende lo haya cambiado a mano en la pantalla (queda registrado en el detalle de la venta).
  */
 export async function registrarVenta(datos: unknown): Promise<ResultadoVenta> {
   const usuario = await requerirUsuario();
@@ -118,7 +125,7 @@ export async function registrarVenta(datos: unknown): Promise<ResultadoVenta> {
           if (l.cantidad % 1000 !== 0) {
             throw new ErrorVenta(`Los ${plural(p.nombre_empaque)} de "${p.nombre}" van en números enteros; escribiste ${cantidad(l.cantidad)}.`);
           }
-          precio = aCentavos(p.precio_caja);
+          precio = l.precio ?? aCentavos(p.precio_caja);
           unidades = l.cantidad * p.unidades_por_caja;
           detalle = `${p.nombre_empaque} x${p.unidades_por_caja}`;
         } else {
@@ -128,7 +135,7 @@ export async function registrarVenta(datos: unknown): Promise<ResultadoVenta> {
           if (porPieza && l.cantidad % 1000 !== 0) {
             throw new ErrorVenta(`"${p.nombre}" se vende por unidades enteras (una botella, un paquete…); escribiste ${cantidad(l.cantidad)}.`);
           }
-          precio = aCentavos(p.precio_unidad);
+          precio = l.precio ?? aCentavos(p.precio_unidad);
           unidades = l.cantidad;
           detalle = porPieza ? 'und' : p.unidad_medida.toLowerCase();
         }

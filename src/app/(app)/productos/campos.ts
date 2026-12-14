@@ -75,6 +75,7 @@ export function leerCantidad(
 /** Nombre de cada campo tal como se ve en el formulario, para el resumen de errores. */
 export const ETIQUETAS: Record<string, string> = {
   nombre: 'Nombre',
+  margen: 'Ganancia (%)',
   categoriaNueva: 'Nueva categoría',
   unidadMedida: 'Se mide en',
   codigoBarras: 'Código de barras',

@@ -18,12 +18,16 @@ export type ProductoVenta = {
   venceProximo: string | null;
   /** Hay un lote vencido entre lo que hay */
   loteVencido: boolean;
+  /** Existe en el inventario pero no queda nada para vender */
+  agotado: boolean;
 };
 
 export type LineaCarrito = {
   productoId: number;
   presentacion: 'UNIDAD' | 'CAJA';
   cantidad: number; // milésimas (1 unidad = 1000; 0,5 kg = 500)
+  /** Precio que se cobra (centavos): el del producto o el que se escribió a mano al vender */
+  precio: number;
 };
 
 export type MetodoPago = 'EFECTIVO' | 'TRANSFERENCIA' | 'TARJETA';

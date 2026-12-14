@@ -165,6 +165,9 @@ ALTER TABLE productos ADD COLUMN IF NOT EXISTS principio_activo    VARCHAR(300);
 ALTER TABLE productos ADD COLUMN IF NOT EXISTS forma_farmaceutica  VARCHAR(100);
 ALTER TABLE productos ADD COLUMN IF NOT EXISTS cum                 VARCHAR(30);   -- expediente-consecutivo
 ALTER TABLE productos ADD COLUMN IF NOT EXISTS requiere_formula    BOOLEAN NOT NULL DEFAULT FALSE;
+-- Ganancia de cada producto: % que se le suma al costo para sacar el precio de venta (vacío = sin definir)
+ALTER TABLE productos ADD COLUMN IF NOT EXISTS margen NUMERIC(6,2)
+    CHECK (margen IS NULL OR (margen >= 0 AND margen <= 1000));
 
 -- Configuración extra de la tienda
 ALTER TABLE ajustes ADD COLUMN IF NOT EXISTS dias_aviso_vencimiento INT NOT NULL DEFAULT 60

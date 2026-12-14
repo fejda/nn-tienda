@@ -9,7 +9,11 @@ export type ProductoCompra = {
   unidadesPorCaja: number | null;
   stock: number;        // milésimas
   costoUnidad: number;  // centavos
-  precioUnidad: number | null;
+  precioUnidad: number | null;   // centavos
+  vendePorUnidad: boolean;
+  precioCaja: number | null;     // centavos
+  /** % de ganancia guardado en el producto (null si no tiene) */
+  margen: number | null;
 };
 
 /** Un renglón de la factura con el producto que se le encontró. */
@@ -18,6 +22,8 @@ export type RenglonRevision = {
   producto: ProductoCompra | null;
   /** El código de la factura es el del empaque: la cantidad viene en empaques */
   porEmpaque: boolean;
+  /** Se encontró por el código de barras: seguro que ya está en el inventario */
+  exacto: boolean;
   opciones: ProductoCompra[];
 };
 
@@ -30,6 +36,12 @@ export type RenglonCompra = {
   cantidad: number;
   costo: number;            // por unidad o por empaque, según enEmpaques
   actualizarCosto: boolean;
+  /** % de ganancia sobre el costo (queda guardado en el producto) */
+  ganancia: number | null;
+  /** Producto que ya existe: cambiarle el precio de venta a los de abajo */
+  actualizarPrecio: boolean;
+  precioUnidad: number;     // centavos (0 = no cambiar)
+  precioEmpaque: number;    // centavos (0 = no cambiar)
   lote: string;
   vencimiento: string;      // AAAA-MM-DD o ''
   nuevo: {

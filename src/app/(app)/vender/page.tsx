@@ -7,7 +7,7 @@ import { leerAjustes } from '@/lib/ajustes';
 export const metadata: Metadata = { title: 'Vender' };
 
 export default async function PaginaVender() {
-  await requerirUsuario();
+  const usuario = await requerirUsuario();
   if (await cajaCerradaHoy()) {
     return (
       <>
@@ -17,5 +17,6 @@ export default async function PaginaVender() {
     );
   }
   const ajustes = await leerAjustes();
-  return <PantallaVenta reciboAutomatico={ajustes.recibo_automatico} />;
+  return <PantallaVenta reciboAutomatico={ajustes.recibo_automatico} esAdmin={usuario.rol === 'ADMIN'}
+                       margenSugerido={ajustes.margen_sugerido} />;
 }

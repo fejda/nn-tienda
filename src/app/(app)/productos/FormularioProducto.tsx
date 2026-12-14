@@ -7,6 +7,8 @@ import { EscanerCodigo } from '@/components/EscanerCodigo';
 import { SelectorImagen } from '@/components/SelectorImagen';
 import { BuscadorCatalogo } from '@/components/BuscadorCatalogo';
 import type { SugerenciaCatalogo } from '@/lib/catalogo';
+import { aNumero } from './campos';
+import { leerMargen, margenDe, pesosParaCampo, precioConGanancia, textoMargen } from '@/lib/ganancia';
 
 type Props = {
   inicial: Record<string, string>; // valores iniciales (vacío si es nuevo)
@@ -44,7 +46,8 @@ export function FormularioProducto({ inicial, categorias }: Props) {
   const [categoria, setCategoria] = useState(v('categoriaId'));
   const [empaque, setEmpaque] = useState(v('nombreEmpaque') || 'caja');
   const [escaneando, setEscaneando] = useState<null | 'codigoBarras' | 'codigoBarrasCaja'>(null);
-  const [codigoEscaneado, setCodigoEscaneado] = useState<string | undefined>(undefined);
+  // Producto nuevo que llega con un código (por ejemplo, escaneado en la venta): se busca en el catálogo
+  const [codigoEscaneado, setCodigoEscaneado] = useState<string | undefined>(!inicial.id && inicial.codigoBarras ? inicial.codigoBarras : undefined);
   const [verDrogueria, setVerDrogueria] = useState(
     !!(v('laboratorio') || v('registroSanitario') || v('principioActivo') || v('cum') || marcado('requiereFormula')),
   );
@@ -89,6 +92,38 @@ export function FormularioProducto({ inicial, categorias }: Props) {
   const porPieza = unidad === 'UND';
   const esLitros = unidad === 'L'; // solo productos viejos: los líquidos ahora se venden por botella
   const conEmpaque = tieneEmpaque && porPieza;
+
+  // ---- Costo + % de ganancia <-> precio de venta (los campos no son controlados: se leen del formulario) ----
+  const campo = (nombre: string) => formulario.current?.elements.namedItem(nombre) as HTMLInputElement | null;
+  /** Costo de una unidad en centavos, o NaN si no se puede calcular. */
+  function costoPorUnidad(): number {
+    const costo = aNumero(campo('costo')?.value ?? '');
+    if (!Number.isFinite(costo) || costo <= 0) return NaN;
+    if (campo('costoEs')?.value === 'empaque') {
+      const u = aNumero(campo('unidadesPorCaja')?.value ?? '');
+      return Number.isInteger(u) && u >= 2 ? (costo * 100) / u : NaN;
+    }
+    return costo * 100;
+  }
+  const unidadesEmpaque = () => { const u = aNumero(campo('unidadesPorCaja')?.value ?? ''); return Number.isInteger(u) && u >= 2 ? u : NaN; };
+  function recalcularPrecios() {
+    const m = leerMargen(campo('margen')?.value ?? '');
+    const cu = costoPorUnidad();
+    if (m === null || Number.isNaN(m) || !Number.isFinite(cu)) return;
+    const pu = campo('precioUnidad');
+    if (pu) pu.value = pesosParaCampo(precioConGanancia(Math.round(cu), m));
+    const pc = campo('precioCaja');
+    const u = unidadesEmpaque();
+    if (pc && Number.isFinite(u)) pc.value = pesosParaCampo(precioConGanancia(Math.round(cu * u), m));
+  }
+  function ajustarMargen(cual: 'unidad' | 'empaque') {
+    const cu = costoPorUnidad();
+    const precio = aNumero(campo(cual === 'unidad' ? 'precioUnidad' : 'precioCaja')?.value ?? '');
+    const base = cual === 'unidad' ? cu : cu * unidadesEmpaque();
+    const m = Number.isFinite(base) && Number.isFinite(precio) ? margenDe(base, precio * 100) : null;
+    const campoMargen = campo('margen');
+    if (campoMargen && m !== null) campoMargen.value = textoMargen(Math.max(0, m));
+  }
 
   function ponerCodigo(campo: string, valor: string) {
     const input = document.getElementById(campo) as HTMLInputElement | null;
@@ -224,14 +259,6 @@ export function FormularioProducto({ inicial, categorias }: Props) {
           {porPieza ? 'Se vende por unidad (una pasta, una botella, un jabón…)' : `Se vende por ${esLitros ? 'litro' : unidad.toLowerCase()}`}
         </label>
         {err('vendePorUnidad') && <p className="error-campo">{err('vendePorUnidad')}</p>}
-        {vendeSuelto && (
-          <>
-            <label htmlFor="precioUnidad">Precio por {porPieza ? 'unidad' : esLitros ? 'litro' : unidad.toLowerCase()}</label>
-            <input id="precioUnidad" name="precioUnidad" inputMode="decimal" defaultValue={v('precioUnidad')} placeholder="Ej.: 1800"
-                   {...marca('precioUnidad')} />
-            {err('precioUnidad') && <p className="error-campo">{err('precioUnidad')}</p>}
-          </>
-        )}
 
         {porPieza && (
           <label className="check">
@@ -254,16 +281,10 @@ export function FormularioProducto({ inicial, categorias }: Props) {
             <div>
               <label htmlFor="unidadesPorCaja">Unidades por {empaque || 'empaque'}</label>
               <input id="unidadesPorCaja" name="unidadesPorCaja" inputMode="numeric" defaultValue={v('unidadesPorCaja')} placeholder="Ej.: 10"
-                     {...marca('unidadesPorCaja')} />
+                     onChange={recalcularPrecios} {...marca('unidadesPorCaja')} />
               {err('unidadesPorCaja') && <p className="error-campo">{err('unidadesPorCaja')}</p>}
             </div>
-            <div>
-              <label htmlFor="precioCaja">Precio del {empaque || 'empaque'} completo</label>
-              <input id="precioCaja" name="precioCaja" inputMode="decimal" defaultValue={v('precioCaja')} placeholder="Ej.: 16000"
-                     {...marca('precioCaja')} />
-              {err('precioCaja') && <p className="error-campo">{err('precioCaja')}</p>}
-            </div>
-            <div>
+            <div style={{ gridColumn: '1 / -1' }}>
               <label htmlFor="codigoBarrasCaja">Código de barras del {empaque || 'empaque'} (opcional)</label>
               <div className="fila">
                 <input id="codigoBarrasCaja" name="codigoBarrasCaja" defaultValue={v('codigoBarrasCaja')} maxLength={64} {...marca('codigoBarrasCaja')}
@@ -280,22 +301,55 @@ export function FormularioProducto({ inicial, categorias }: Props) {
       </fieldset>
 
       <fieldset>
-        <legend>Costo e inventario</legend>
-        <div className="rejilla-2">
+        <legend>Costo, ganancia y precio de venta</legend>
+        <div className="rejilla-3">
           <div>
-            <label htmlFor="costo">Lo que te cuesta (para calcular la ganancia)</label>
-            <input id="costo" name="costo" inputMode="decimal" defaultValue={v('costo')} placeholder="0" {...marca('costo')} />
+            <label htmlFor="costo">Lo que te cuesta</label>
+            <input id="costo" name="costo" inputMode="decimal" defaultValue={v('costo')} placeholder="0"
+                   onChange={recalcularPrecios} {...marca('costo')} />
             {err('costo') && <p className="error-campo">{err('costo')}</p>}
           </div>
           <div>
             <label htmlFor="costoEs">Ese costo es por</label>
-            <select id="costoEs" name="costoEs" defaultValue={conEmpaque ? v('costoEs') || 'unidad' : 'unidad'}>
+            <select id="costoEs" name="costoEs" defaultValue={conEmpaque ? v('costoEs') || 'unidad' : 'unidad'} onChange={recalcularPrecios}>
               <option value="unidad">{porPieza ? 'Unidad' : esLitros ? 'Litro' : unidad === 'KG' ? 'Kilo' : 'Libra'}</option>
               {conEmpaque && <option value="empaque">{empaque || 'Empaque'} completo</option>}
             </select>
           </div>
+          <div>
+            <label htmlFor="margen">Ganancia (%)</label>
+            <input id="margen" name="margen" inputMode="decimal" defaultValue={v('margen')} placeholder="Ej.: 30"
+                   onChange={recalcularPrecios} {...marca('margen')} />
+            {err('margen') && <p className="error-campo">{err('margen')}</p>}
+          </div>
         </div>
+        <p className="ayuda">
+          Escribe el costo y el % de ganancia y el precio de venta se calcula solo (redondeado a $50). Si cambias el precio a mano,
+          el % se ajusta. El % queda guardado y se usa para el precio cuando llegue una factura con otro costo.
+        </p>
 
+        <div className="rejilla-2">
+          {vendeSuelto && (
+            <div>
+              <label htmlFor="precioUnidad">Precio de venta por {porPieza ? 'unidad' : esLitros ? 'litro' : unidad.toLowerCase()}</label>
+              <input id="precioUnidad" name="precioUnidad" inputMode="decimal" defaultValue={v('precioUnidad')} placeholder="Ej.: 1800"
+                     onChange={() => ajustarMargen('unidad')} {...marca('precioUnidad')} />
+              {err('precioUnidad') && <p className="error-campo">{err('precioUnidad')}</p>}
+            </div>
+          )}
+          {conEmpaque && (
+            <div>
+              <label htmlFor="precioCaja">Precio de venta del {empaque || 'empaque'} completo</label>
+              <input id="precioCaja" name="precioCaja" inputMode="decimal" defaultValue={v('precioCaja')} placeholder="Ej.: 16000"
+                     onChange={() => ajustarMargen('empaque')} {...marca('precioCaja')} />
+              {err('precioCaja') && <p className="error-campo">{err('precioCaja')}</p>}
+            </div>
+          )}
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Inventario</legend>
         {conEmpaque ? (
           <div className="rejilla-2">
             <div>

@@ -8,6 +8,7 @@ import { esFechaValida } from '@/lib/fechas';
 import { aCentavos, aMilesimas, centavosATexto, milesimasATexto } from '@/lib/numeros';
 import { leerArchivoFactura, MAX_BYTES_FACTURA, type ResultadoArchivo } from '@/lib/facturas/archivo';
 import { buscarCoincidencia, type ProductoParaCoincidir } from '@/lib/facturas/coincidencias';
+import { MARGEN_MAXIMO } from '@/lib/ganancia';
 import type { FilaFactura } from '@/lib/facturas/tipos';
 import type { ProductoCompra, RenglonRevision } from './tipos';
 
@@ -25,15 +26,18 @@ export async function leerFacturaSubida(form: FormData): Promise<ResultadoArchiv
 type FilaProd = {
   id: number; nombre: string; unidad_medida: ProductoCompra['unidadMedida']; nombre_empaque: string; unidades_por_caja: number | null;
   stock: string; costo_unidad: string; precio_unidad: string | null; codigo_barras: string | null; codigo_barras_caja: string | null;
-  principio_activo: string | null;
+  principio_activo: string | null; vende_por_unidad: boolean; precio_caja: string | null; margen: string | null;
 };
 const aProductoCompra = (f: FilaProd): ProductoCompra => ({
   id: Number(f.id), nombre: f.nombre, unidadMedida: f.unidad_medida, nombreEmpaque: f.nombre_empaque,
   unidadesPorCaja: f.unidades_por_caja, stock: aMilesimas(f.stock), costoUnidad: aCentavos(f.costo_unidad),
   precioUnidad: f.precio_unidad === null ? null : aCentavos(f.precio_unidad),
+  vendePorUnidad: f.vende_por_unidad, precioCaja: f.precio_caja === null ? null : aCentavos(f.precio_caja),
+  margen: f.margen === null ? null : Number(f.margen),
 });
 const SELECT_PROD = `SELECT id, nombre, unidad_medida, nombre_empaque, unidades_por_caja, stock, costo_unidad, precio_unidad,
-                            codigo_barras, codigo_barras_caja, principio_activo FROM productos WHERE activo = TRUE`;
+                            codigo_barras, codigo_barras_caja, principio_activo, vende_por_unidad, precio_caja, margen
+                       FROM productos WHERE activo = TRUE`;
 
 /** Busca a qué producto del inventario corresponde cada renglón de la factura. */
 export async function prepararRevision(filas: FilaFactura[]): Promise<RenglonRevision[]> {
@@ -50,6 +54,7 @@ export async function prepararRevision(filas: FilaFactura[]): Promise<RenglonRev
       fila,
       producto: mejor ? aProductoCompra(porId.get(mejor.id)!) : null,
       porEmpaque: mejor?.porEmpaque ?? false,
+      exacto: !!mejor && mejor.puntaje === 1 && !!fila.codigo,
       opciones: opciones.map((o) => aProductoCompra(porId.get(o.id)!)),
     };
   });
@@ -83,6 +88,10 @@ const esquema = z.object({
     cantidad: z.number().int().positive().max(9_999_999_000),
     costo: z.number().int().min(0).max(DINERO_MAX),
     actualizarCosto: z.boolean(),
+    ganancia: z.number().min(0).max(MARGEN_MAXIMO).nullable(),
+    actualizarPrecio: z.boolean(),
+    precioUnidad: z.number().int().min(0).max(DINERO_MAX),
+    precioEmpaque: z.number().int().min(0).max(DINERO_MAX),
     lote: z.string().trim().max(60),
     vencimiento: z.string().trim(),
     nuevo: z.object({
@@ -156,24 +165,37 @@ export async function guardarCompra(datos: unknown): Promise<ResultadoCompra> {
           const costoUnidad = g.enEmpaques && nv.unidadesPorEmpaque ? Math.round(g.costo / nv.unidadesPorEmpaque) : g.costo;
           const nuevo = await db.query<{ id: number }>(
             `INSERT INTO productos (nombre, codigo_barras, unidad_medida, vende_por_unidad, precio_unidad, costo_unidad,
-                                    nombre_empaque, unidades_por_caja, precio_caja, stock, umbral_stock_bajo, categoria_id)
-             VALUES ($1, $2, 'UND', $3, $4, $5, $6, $7, $8, 0, 0, $9) RETURNING id`,
+                                    nombre_empaque, unidades_por_caja, precio_caja, stock, umbral_stock_bajo, categoria_id, margen)
+             VALUES ($1, $2, 'UND', $3, $4, $5, $6, $7, $8, 0, 0, $9, $10) RETURNING id`,
             [nv.nombre, codigo, nv.vendePorUnidad, nv.vendePorUnidad ? centavosATexto(nv.precioUnidad) : null,
               centavosATexto(costoUnidad), (nv.nombreEmpaque || 'caja').toLowerCase(), nv.unidadesPorEmpaque,
-              conEmpaque ? centavosATexto(nv.precioEmpaque) : null, nv.categoriaId],
+              conEmpaque ? centavosATexto(nv.precioEmpaque) : null, nv.categoriaId, g.ganancia],
           );
           productoId = Number(nuevo.rows[0].id);
           unidadesPorCaja = nv.unidadesPorEmpaque;
           unidadMedida = 'UND';
         } else {
           if (!g.productoId) fallar('elige a qué producto del inventario corresponde, o márcalo como nuevo.');
-          const p = await db.query<{ id: number; unidades_por_caja: number | null; unidad_medida: string }>(
-            'SELECT id, unidades_por_caja, unidad_medida FROM productos WHERE id = $1 AND activo = TRUE FOR UPDATE', [g.productoId]);
+          const p = await db.query<{ id: number; unidades_por_caja: number | null; unidad_medida: string; vende_por_unidad: boolean }>(
+            'SELECT id, unidades_por_caja, unidad_medida, vende_por_unidad FROM productos WHERE id = $1 AND activo = TRUE FOR UPDATE', [g.productoId]);
           if (!p.rowCount) fallar('ese producto ya no existe en el inventario. Elige otro.');
           productoId = Number(p.rows[0].id);
           unidadesPorCaja = p.rows[0].unidades_por_caja;
           unidadMedida = p.rows[0].unidad_medida;
           if (g.enEmpaques && !unidadesPorCaja) fallar('ese producto no tiene empaque: escribe la cantidad en unidades.');
+          // Nuevo precio de venta (a mano o calculado con el % de ganancia)
+          if (g.actualizarPrecio) {
+            const vendeSuelto = p.rows[0].vende_por_unidad;
+            if (vendeSuelto && g.precioUnidad <= 0) fallar('escribe el precio de venta por unidad, o no marques «Cambiar el precio de venta».');
+            if (unidadesPorCaja && g.precioEmpaque <= 0) fallar('escribe el precio de venta del empaque, o no marques «Cambiar el precio de venta».');
+            await db.query(
+              `UPDATE productos SET precio_unidad = CASE WHEN vende_por_unidad THEN $2::numeric ELSE precio_unidad END,
+                                    precio_caja = CASE WHEN unidades_por_caja IS NOT NULL THEN $3::numeric ELSE precio_caja END,
+                                    margen = COALESCE($4, margen)
+                WHERE id = $1`,
+              [productoId, vendeSuelto ? centavosATexto(g.precioUnidad) : null, unidadesPorCaja ? centavosATexto(g.precioEmpaque) : null, g.ganancia],
+            );
+          }
         }
 
         if ((g.enEmpaques || unidadMedida === 'UND') && g.cantidad % 1000 !== 0) fallar('la cantidad va en números enteros.');

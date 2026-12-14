@@ -8,7 +8,7 @@ import type { FacturaLeida, FilaFactura, OrigenFactura } from '@/lib/facturas/ti
 import { filasDesdeTabla, NOMBRE_CAMPO, type CampoTabla, type Celda, type Mapeo } from '@/lib/facturas/tabla';
 import { analizarTextoFactura } from '@/lib/facturas/texto';
 import { leerNumeroFlexible } from '@/lib/facturas/numeros';
-import { precioSugerido } from '@/lib/facturas/coincidencias';
+import { leerMargen, margenDe, pesosParaCampo, precioConGanancia, textoMargen } from '@/lib/ganancia';
 import { nombreBonito } from '@/lib/nombres';
 import { pesos, plural, stockLegible } from '@/lib/numeros';
 import { leerTextoDeFotos } from './leerFoto';
@@ -27,6 +27,16 @@ type Renglon = {
   cantidad: string;
   costo: string;
   actualizarCosto: boolean;
+  /** Encontrado por código de barras: ya está en el inventario, no se ofrece crearlo */
+  exacto: boolean;
+  /** % de ganancia sobre el costo, como se escribe */
+  ganancia: string;
+  /** La ganancia la puso la persona (o el producto ya la tenía): los precios siguen al costo */
+  gananciaFija: boolean;
+  /** Producto que ya existe: precio de venta nuevo */
+  actualizarPrecio: boolean;
+  precioUnidad: string;
+  precioEmpaque: string;
   lote: string;
   vencimiento: string;
   nuevo: {
@@ -47,6 +57,70 @@ const aMilesimasTxt = (t: string) => { const n = numero(t); return Number.isFini
 const sinDecimales = (n: number | null) => (n === null || !Number.isFinite(n) ? '' : String(Math.round(n * 100) / 100).replace('.', ','));
 
 let siguienteClave = 1;
+
+/** Unidades que trae el empaque del renglón (producto nuevo o existente). */
+function unidadesDelEmpaque(x: Renglon): number | null {
+  if (x.accion === 'crear') { const u = Number(x.nuevo.unidades); return Number.isInteger(u) && u >= 2 ? u : null; }
+  return x.producto?.unidadesPorCaja ?? null;
+}
+
+/** Costo de una unidad en centavos (el costo del renglón puede ser por empaque). NaN si no hay. */
+function costoUnidadDe(x: Renglon, costoTxt = x.costo): number {
+  const c = aCentavosTxt(costoTxt);
+  if (!Number.isFinite(c) || c <= 0) return NaN;
+  const u = unidadesDelEmpaque(x);
+  if (x.enEmpaques) return u ? c / u : NaN;
+  return c;
+}
+
+/**
+ * Vuelve a calcular el precio de venta con el costo y el % de ganancia.
+ * Si la ganancia no es fija (producto sin % guardado y sin tocar), lo que se ajusta es el % según el precio actual.
+ */
+function recalcular(x: Renglon): Partial<Renglon> {
+  const cu = costoUnidadDe(x);
+  const u = unidadesDelEmpaque(x);
+  const m = leerMargen(x.ganancia);
+  if (x.accion === 'sumar' && x.producto && !x.gananciaFija) {
+    const p = x.producto;
+    const base = p.vendePorUnidad && p.precioUnidad !== null ? { costo: cu, precio: p.precioUnidad }
+      : p.precioCaja !== null && u ? { costo: cu * u, precio: p.precioCaja } : null;
+    const derivado = base && Number.isFinite(base.costo) ? margenDe(base.costo, base.precio) : null;
+    return { ganancia: textoMargen(derivado) };
+  }
+  if (m === null || Number.isNaN(m) || !Number.isFinite(cu)) return {};
+  const pu = pesosParaCampo(precioConGanancia(Math.round(cu), m));
+  const pe = u ? pesosParaCampo(precioConGanancia(Math.round(cu * u), m)) : '';
+  if (x.accion === 'crear') {
+    return { nuevo: { ...x.nuevo, precioUnidad: pu, precioEmpaque: x.nuevo.tieneEmpaque || x.enEmpaques ? pe : x.nuevo.precioEmpaque } };
+  }
+  const p = x.producto;
+  if (!p) return {};
+  const precioUnidad = p.vendePorUnidad ? pu : '';
+  const precioEmpaque = p.unidadesPorCaja ? pe : '';
+  const cambia = (p.vendePorUnidad && aCentavosTxt(precioUnidad) !== p.precioUnidad)
+    || (!!p.unidadesPorCaja && aCentavosTxt(precioEmpaque) !== p.precioCaja);
+  return { precioUnidad, precioEmpaque, actualizarPrecio: cambia };
+}
+
+/** Al marcar «Cambiar el precio de venta»: se parte de lo que se ve en los campos. */
+function recalcularForzado(x: Renglon): Partial<Renglon> {
+  const p = x.producto;
+  return {
+    precioUnidad: x.precioUnidad || pesosParaCampo(p?.precioUnidad ?? null),
+    precioEmpaque: x.precioEmpaque || pesosParaCampo(p?.precioCaja ?? null),
+  };
+}
+
+/** Precio y ganancia al elegir un producto que ya existe. */
+function ventaDeProducto(x: Renglon, p: ProductoCompra, enEmpaques: boolean): Partial<Renglon> {
+  const base: Renglon = {
+    ...x, accion: 'sumar', producto: p, enEmpaques,
+    ganancia: textoMargen(p.margen), gananciaFija: p.margen !== null, actualizarPrecio: false,
+    precioUnidad: pesosParaCampo(p.precioUnidad), precioEmpaque: pesosParaCampo(p.precioCaja),
+  };
+  return { ...base, ...recalcular(base) };
+}
 
 export function PantallaCompra({ margen, categorias }: Props) {
   const router = useRouter();
@@ -70,8 +144,8 @@ export function PantallaCompra({ margen, categorias }: Props) {
     const producto = r.producto ?? null;
     const enEmpaques = !!(r.porEmpaque && producto?.unidadesPorCaja);
     const costoPesos = f.costoUnitario ?? (f.total !== null && f.cantidad ? f.total / f.cantidad : null);
-    const sugerido = costoPesos ? precioSugerido(Math.round(costoPesos * 100), margen) / 100 : null;
-    return {
+    const sugerido = costoPesos ? precioConGanancia(Math.round(costoPesos * 100), margen) / 100 : null;
+    const renglon: Renglon = {
       clave: siguienteClave++,
       incluir: true,
       descripcion: f.descripcion,
@@ -82,6 +156,12 @@ export function PantallaCompra({ margen, categorias }: Props) {
       cantidad: f.cantidad ? sinDecimales(f.cantidad) : '',
       costo: sinDecimales(costoPesos),
       actualizarCosto: true,
+      exacto: !!r.exacto,
+      ganancia: textoMargen(margen),
+      gananciaFija: true,
+      actualizarPrecio: false,
+      precioUnidad: '',
+      precioEmpaque: '',
       lote: f.lote ?? '',
       vencimiento: f.vencimiento ?? '',
       nuevo: {
@@ -96,6 +176,7 @@ export function PantallaCompra({ margen, categorias }: Props) {
         categoriaId: '',
       },
     };
+    return producto ? { ...renglon, ...ventaDeProducto(renglon, producto, enEmpaques) } : renglon;
   }
 
   async function aRevision(factura: Pick<FacturaLeida, 'filas'> & Partial<FacturaLeida>, desde: OrigenFactura) {
@@ -195,9 +276,25 @@ export function PantallaCompra({ margen, categorias }: Props) {
       } else if (!r.producto) {
         return fallo('elige a qué producto del inventario corresponde, o márcalo como producto nuevo.');
       }
+      const ganancia = leerMargen(r.ganancia);
+      if (Number.isNaN(ganancia)) return fallo(`"${r.ganancia}" no es un % de ganancia válido. Escribe un número de 0 a 1000, por ejemplo 30.`);
+      let precioUnidad = 0;
+      let precioEmpaque = 0;
+      if (r.accion === 'sumar' && r.actualizarPrecio && r.producto) {
+        if (r.producto.vendePorUnidad) {
+          precioUnidad = aCentavosTxt(r.precioUnidad);
+          if (!(precioUnidad > 0)) return fallo('escribe el nuevo precio de venta por unidad, o desmarca «Cambiar el precio de venta».');
+        }
+        if (r.producto.unidadesPorCaja) {
+          precioEmpaque = aCentavosTxt(r.precioEmpaque);
+          if (!(precioEmpaque > 0)) return fallo(`escribe el nuevo precio del ${r.producto.nombreEmpaque}, o desmarca «Cambiar el precio de venta».`);
+        }
+      }
       lista.push({
         descripcion: r.descripcion.slice(0, 200), accion: r.accion, productoId: r.producto?.id ?? null,
         enEmpaques: r.enEmpaques, cantidad, costo, actualizarCosto: r.actualizarCosto,
+        ganancia: r.accion === 'crear' || r.actualizarPrecio ? ganancia : null,
+        actualizarPrecio: r.accion === 'sumar' && r.actualizarPrecio, precioUnidad, precioEmpaque,
         lote: r.lote.trim().slice(0, 60), vencimiento: r.vencimiento, nuevo,
       });
     }
@@ -339,10 +436,16 @@ function RenglonEditable({ n, r, cambiar, quitar, categorias, margen, conError }
   const nombreUnidad = p && p.unidadMedida !== 'UND' ? p.unidadMedida.toLowerCase() : 'unidades';
 
   function elegir(valor: string) {
-    if (valor === 'crear') { cambiar({ accion: 'crear', producto: null, enEmpaques: false }); return; }
+    if (valor === 'crear') {
+      cambiar((x) => {
+        const base: Renglon = { ...x, accion: 'crear', producto: null, enEmpaques: false, ganancia: textoMargen(margen), gananciaFija: true };
+        return { ...base, ...recalcular(base) };
+      });
+      return;
+    }
     if (valor === 'buscar') { setBuscar(true); return; }
     const elegido = r.opciones.find((o) => String(o.id) === valor) ?? (p && String(p.id) === valor ? p : null);
-    if (elegido) cambiar({ accion: 'sumar', producto: elegido, enEmpaques: r.enEmpaques && !!elegido.unidadesPorCaja });
+    if (elegido) cambiar((x) => ventaDeProducto(x, elegido, x.enEmpaques && !!elegido.unidadesPorCaja));
   }
 
   function hacerBusqueda(t: string) {
@@ -352,18 +455,23 @@ function RenglonEditable({ n, r, cambiar, quitar, categorias, margen, conError }
   }
 
   const opciones = [...(p ? [p] : []), ...r.opciones.filter((o) => o.id !== p?.id)];
-  // Cambiar el costo actualiza el precio sugerido del producto nuevo
-  function cambiarCosto(t: string) {
+  // El costo, el % de ganancia y el precio de venta van juntos: cambiar uno recalcula los otros
+  const conRecalculo = (c: (x: Renglon) => Partial<Renglon>) => cambiar((x) => { const y = { ...x, ...c(x) }; return { ...c(x), ...recalcular(y) }; });
+  const cambiarCosto = (t: string) => conRecalculo(() => ({ costo: t }));
+  const cambiarGanancia = (t: string) => conRecalculo(() => ({ ganancia: t, gananciaFija: true }));
+  /** Precio escrito a mano: se ajusta el % de ganancia para que cuadre. */
+  function cambiarPrecio(cual: 'unidad' | 'empaque', t: string) {
     cambiar((x) => {
-      const c = aCentavosTxt(t);
-      if (x.accion !== 'crear' || !Number.isFinite(c) || c <= 0) return { costo: t };
-      const porUnidad = x.enEmpaques && Number(x.nuevo.unidades) > 1 ? c / Number(x.nuevo.unidades) : c;
-      const nuevo = { ...x.nuevo, precioUnidad: sinDecimales(precioSugerido(Math.round(porUnidad), margen) / 100) };
-      if (x.enEmpaques || x.nuevo.tieneEmpaque) {
-        const porEmpaque = x.enEmpaques ? c : c * (Number(x.nuevo.unidades) || 1);
-        nuevo.precioEmpaque = sinDecimales(precioSugerido(Math.round(porEmpaque), margen) / 100);
+      const cu = costoUnidadDe(x);
+      const u = unidadesDelEmpaque(x);
+      const base = cual === 'unidad' ? cu : u ? cu * u : NaN;
+      const precio = aCentavosTxt(t);
+      const m = Number.isFinite(base) && Number.isFinite(precio) ? margenDe(base, precio) : null;
+      const ganancia = m !== null ? textoMargen(Math.max(0, m)) : x.ganancia;
+      if (x.accion === 'crear') {
+        return { ganancia, nuevo: { ...x.nuevo, [cual === 'unidad' ? 'precioUnidad' : 'precioEmpaque']: t } };
       }
-      return { costo: t, nuevo };
+      return { ganancia, gananciaFija: true, actualizarPrecio: true, [cual === 'unidad' ? 'precioUnidad' : 'precioEmpaque']: t };
     });
   }
 
@@ -388,9 +496,11 @@ function RenglonEditable({ n, r, cambiar, quitar, categorias, margen, conError }
               <select id={`prod-${r.clave}`} value={r.accion === 'crear' ? 'crear' : p ? String(p.id) : ''} onChange={(e) => elegir(e.target.value)}>
                 {r.accion === 'sumar' && !p && <option value="">Elige…</option>}
                 {opciones.map((o) => <option key={o.id} value={String(o.id)}>{o.nombre}</option>)}
-                <option value="crear">➕ Es un producto nuevo: crearlo</option>
+                {!r.exacto && <option value="crear">➕ No está en el inventario: guardarlo como producto nuevo</option>}
                 <option value="buscar">🔍 Buscar otro producto…</option>
               </select>
+              {r.accion === 'crear' && <p style={{ margin: '.35rem 0 0' }}><span className="etiqueta ok">Producto nuevo: se guardará en el inventario</span></p>}
+              {r.exacto && r.accion === 'sumar' && <p className="ayuda">Ya está en tu inventario (mismo código de barras).</p>}
               {r.accion === 'sumar' && p && (
                 <p className="ayuda">
                   Hay {stockLegible(p.stock, p.unidadMedida, p.unidadesPorCaja, p.nombreEmpaque)}
@@ -403,7 +513,7 @@ function RenglonEditable({ n, r, cambiar, quitar, categorias, margen, conError }
                   {buscando && <p className="ayuda">Buscando…</p>}
                   {resultados.map((o) => (
                     <button type="button" key={o.id} className="secundario chico"
-                            onClick={() => { cambiar({ accion: 'sumar', producto: o, opciones: [o, ...r.opciones.filter((x) => x.id !== o.id)], enEmpaques: false }); setBuscar(false); setTexto(''); setResultados([]); }}>
+                            onClick={() => { cambiar((x) => ({ ...ventaDeProducto(x, o, false), opciones: [o, ...x.opciones.filter((y) => y.id !== o.id)] })); setBuscar(false); setTexto(''); setResultados([]); }}>
                       {o.nombre}
                     </button>
                   ))}
@@ -418,7 +528,7 @@ function RenglonEditable({ n, r, cambiar, quitar, categorias, margen, conError }
                        style={{ width: '6rem' }} aria-invalid={r.cantidad !== '' && !Number.isFinite(aMilesimasTxt(r.cantidad))} />
                 {empaque ? (
                   <select aria-label="La cantidad está en" value={r.enEmpaques ? 'emp' : 'und'}
-                          onChange={(e) => cambiar((x) => ({ enEmpaques: e.target.value === 'emp', nuevo: { ...x.nuevo, tieneEmpaque: x.nuevo.tieneEmpaque || e.target.value === 'emp' } }))}>
+                          onChange={(e) => conRecalculo((x) => ({ enEmpaques: e.target.value === 'emp', nuevo: { ...x.nuevo, tieneEmpaque: x.nuevo.tieneEmpaque || e.target.value === 'emp' } }))}>
                     <option value="und">{nombreUnidad}</option>
                     <option value="emp">{plural(empaque)}{unidadesEmpaque ? ` de ${unidadesEmpaque}` : ''}</option>
                   </select>
@@ -443,6 +553,38 @@ function RenglonEditable({ n, r, cambiar, quitar, categorias, margen, conError }
             </div>
           </div>
 
+          {r.accion === 'sumar' && p && (p.vendePorUnidad || p.unidadesPorCaja) && (
+            <fieldset className="nuevo-producto">
+              <legend>Precio de venta</legend>
+              <div className="rejilla-3">
+                <div><label htmlFor={`gan-${r.clave}`}>Ganancia (%)</label>
+                  <input id={`gan-${r.clave}`} inputMode="decimal" value={r.ganancia} onChange={(e) => cambiarGanancia(e.target.value)}
+                         aria-invalid={Number.isNaN(leerMargen(r.ganancia))} /></div>
+                {p.vendePorUnidad && (
+                  <div><label htmlFor={`npu-${r.clave}`}>Por unidad</label>
+                    <input id={`npu-${r.clave}`} inputMode="decimal" value={r.actualizarPrecio ? r.precioUnidad : pesosParaCampo(p.precioUnidad)}
+                           onChange={(e) => cambiarPrecio('unidad', e.target.value)} /></div>
+                )}
+                {p.unidadesPorCaja && (
+                  <div><label htmlFor={`npe-${r.clave}`}>{p.nombreEmpaque[0]?.toUpperCase()}{p.nombreEmpaque.slice(1)} x{p.unidadesPorCaja}</label>
+                    <input id={`npe-${r.clave}`} inputMode="decimal" value={r.actualizarPrecio ? r.precioEmpaque : pesosParaCampo(p.precioCaja)}
+                           onChange={(e) => cambiarPrecio('empaque', e.target.value)} /></div>
+                )}
+              </div>
+              <label className="check pequeno">
+                <input type="checkbox" checked={r.actualizarPrecio}
+                       onChange={(e) => { const si = e.target.checked; cambiar((x) => (si ? { ...recalcularForzado(x), actualizarPrecio: true } : { actualizarPrecio: false })); }} />
+                Cambiar el precio de venta (hoy {[
+                  p.vendePorUnidad && p.precioUnidad !== null ? `${pesos(p.precioUnidad)} la unidad` : null,
+                  p.unidadesPorCaja && p.precioCaja !== null ? `${pesos(p.precioCaja)} el ${p.nombreEmpaque}` : null,
+                ].filter(Boolean).join(' y ')})
+              </label>
+              {!r.gananciaFija && (
+                <p className="ayuda">Este producto no tiene % de ganancia guardado: el % de arriba es el que deja el precio de hoy con este costo. Si lo cambias, se calcula el precio nuevo y el % queda guardado.</p>
+              )}
+            </fieldset>
+          )}
+
           {r.accion === 'crear' && (
             <fieldset className="nuevo-producto">
               <legend>Producto nuevo</legend>
@@ -462,14 +604,13 @@ function RenglonEditable({ n, r, cambiar, quitar, categorias, margen, conError }
                   {r.nuevo.vendePorUnidad && (
                     <><label htmlFor={`pu-${r.clave}`}>Precio de venta por unidad</label>
                       <input id={`pu-${r.clave}`} inputMode="decimal" value={r.nuevo.precioUnidad}
-                             onChange={(e) => cambiar((x) => ({ nuevo: { ...x.nuevo, precioUnidad: e.target.value } }))} />
-                      <p className="ayuda">Sugerido con {margen}% de ganancia sobre el costo.</p></>
+                             onChange={(e) => cambiarPrecio('unidad', e.target.value)} /></>
                   )}
                 </div>
                 <div>
                   <label className="check">
                     <input type="checkbox" checked={r.nuevo.tieneEmpaque || r.enEmpaques} disabled={r.enEmpaques}
-                           onChange={(e) => cambiar((x) => ({ nuevo: { ...x.nuevo, tieneEmpaque: e.target.checked } }))} />
+                           onChange={(e) => conRecalculo((x) => ({ nuevo: { ...x.nuevo, tieneEmpaque: e.target.checked } }))} />
                     Viene en empaque (caja, sobre, paquete…)
                   </label>
                   {(r.nuevo.tieneEmpaque || r.enEmpaques) && (
@@ -479,13 +620,17 @@ function RenglonEditable({ n, r, cambiar, quitar, categorias, margen, conError }
                                onChange={(e) => cambiar((x) => ({ nuevo: { ...x.nuevo, nombreEmpaque: e.target.value } }))} /></div>
                       <div><label htmlFor={`ue-${r.clave}`}>Unidades por {r.nuevo.nombreEmpaque || 'empaque'}</label>
                         <input id={`ue-${r.clave}`} inputMode="numeric" value={r.nuevo.unidades}
-                               onChange={(e) => cambiar((x) => ({ nuevo: { ...x.nuevo, unidades: e.target.value } }))} /></div>
+                               onChange={(e) => conRecalculo((x) => ({ nuevo: { ...x.nuevo, unidades: e.target.value } }))} /></div>
                       <div style={{ gridColumn: '1 / -1' }}><label htmlFor={`pe-${r.clave}`}>Precio de venta del {r.nuevo.nombreEmpaque || 'empaque'}</label>
                         <input id={`pe-${r.clave}`} inputMode="decimal" value={r.nuevo.precioEmpaque}
-                               onChange={(e) => cambiar((x) => ({ nuevo: { ...x.nuevo, precioEmpaque: e.target.value } }))} /></div>
+                               onChange={(e) => cambiarPrecio('empaque', e.target.value)} /></div>
                     </div>
                   )}
                 </div>
+                <div><label htmlFor={`gan-${r.clave}`}>Ganancia (%)</label>
+                  <input id={`gan-${r.clave}`} inputMode="decimal" value={r.ganancia} onChange={(e) => cambiarGanancia(e.target.value)}
+                         aria-invalid={Number.isNaN(leerMargen(r.ganancia))} />
+                  <p className="ayuda">El precio de venta se calcula con el costo y este %. Si cambias el precio, el % se ajusta. Queda guardado en el producto.</p></div>
                 <div><label htmlFor={`cat-${r.clave}`}>Categoría</label>
                   <select id={`cat-${r.clave}`} value={r.nuevo.categoriaId}
                           onChange={(e) => cambiar((x) => ({ nuevo: { ...x.nuevo, categoriaId: e.target.value } }))}>

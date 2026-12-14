@@ -299,3 +299,16 @@ details > summary::-webkit-details-marker { display: none; }
   .renglon-compra .titulo-fila { flex-wrap: wrap; }
   .renglon-compra .titulo-fila input { flex: 1 1 100% !important; order: 3; }
 }
+
+
+/* Venta: producto escaneado o elegido, con su foto, para poner precio y cantidad */
+.producto-elegido, .nuevo-rapido {
+  margin-top: 1rem; padding: 1rem; border: 2px solid var(--acento); border-radius: 12px; background: var(--acento-claro);
+}
+.producto-elegido .nombre-grande { font-size: 1.2rem; font-weight: 700; }
+.producto-elegido form { margin-top: .75rem; }
+.nuevo-rapido h2 { margin-top: 0; }
+.no-encontrado { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
+.no-encontrado p { margin: 0; }
+.precio-linea { display: flex; align-items: center; gap: .3rem; margin-top: .15rem; }
+.precio-linea input { width: 96px; min-height: 32px; padding: .2rem .4rem; text-align: right; }

@@ -33,6 +33,8 @@ export type Producto = {
   formaFarmaceutica: string | null;
   cum: string | null;
   requiereFormula: boolean;
+  /** % de ganancia sobre el costo (null si no se ha definido) */
+  margen: number | null;
 };
 
 type FilaProducto = {
@@ -44,6 +46,7 @@ type FilaProducto = {
   imagen_version: number | null;
   laboratorio: string | null; registro_sanitario: string | null; principio_activo: string | null;
   forma_farmaceutica: string | null; cum: string | null; requiere_formula: boolean;
+  margen: string | null;
 };
 
 const SELECT_PRODUCTO = `
@@ -51,7 +54,7 @@ const SELECT_PRODUCTO = `
          p.vende_por_unidad, p.precio_unidad, p.costo_unidad, p.nombre_empaque, p.unidades_por_caja,
          p.precio_caja, p.codigo_barras_caja, p.stock, p.umbral_stock_bajo, p.descripcion, p.activo,
          p.imagen_version, p.laboratorio, p.registro_sanitario, p.principio_activo,
-         p.forma_farmaceutica, p.cum, p.requiere_formula
+         p.forma_farmaceutica, p.cum, p.requiere_formula, p.margen
     FROM productos p LEFT JOIN categorias c ON c.id = p.categoria_id`;
 
 export function aProducto(f: FilaProducto): Producto {
@@ -80,6 +83,7 @@ export function aProducto(f: FilaProducto): Producto {
     formaFarmaceutica: f.forma_farmaceutica,
     cum: f.cum,
     requiereFormula: f.requiere_formula,
+    margen: f.margen === null ? null : Number(f.margen),
   };
 }
 

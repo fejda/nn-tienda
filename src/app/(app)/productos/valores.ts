@@ -1,6 +1,7 @@
 import { cajasYSueltas, centavosATexto, milesimasATexto, type UnidadMedida } from '@/lib/numeros';
 import type { Producto } from '@/lib/productos';
 import { urlImagen } from '@/lib/imagenes';
+import { textoMargen } from '@/lib/ganancia';
 
 /** Convierte un producto guardado en los textos que muestra el formulario. */
 export function valoresFormulario(p: Producto | null): Record<string, string> {
@@ -22,6 +23,7 @@ export function valoresFormulario(p: Producto | null): Record<string, string> {
     codigoBarrasCaja: p.codigoBarrasCaja ?? '',
     costo: sinCeros(centavosATexto(p.costoUnidad)),
     costoEs: 'unidad',
+    margen: textoMargen(p.margen),
     umbral: sinCeros(milesimasATexto(p.umbral)),
     descripcion: p.descripcion ?? '',
     imagenUrl: urlImagen(p) ?? '',

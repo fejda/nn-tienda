@@ -30,6 +30,7 @@ export const NOMBRE_MOTIVO: Record<string, string> = {
   ANULACION: 'Venta anulada',
   CAJA: 'Caja',
   SISTEMA: 'Sistema',
+  USUARIO: 'Cuenta de usuario',
 };
 
 const CAMPOS: Record<string, { nombre: string; tipo: 'pesos' | 'cantidad' | 'pct' | 'texto' }> = {
@@ -44,6 +45,7 @@ const CAMPOS: Record<string, { nombre: string; tipo: 'pesos' | 'cantidad' | 'pct
   precio: { nombre: 'Precio', tipo: 'pesos' },
   efectivo_contado: { nombre: 'Efectivo contado', tipo: 'pesos' },
   diferencia: { nombre: 'Diferencia', tipo: 'pesos' },
+  usuario: { nombre: 'Usuario', tipo: 'texto' },
 };
 
 function valor(tipo: string, v: unknown): string {

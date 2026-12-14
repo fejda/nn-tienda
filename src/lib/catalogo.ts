@@ -15,7 +15,7 @@ import 'server-only';
  * de entorno SOCRATA_APP_TOKEN (opcional).
  */
 
-export type FuenteCatalogo = 'INVIMA' | 'Open Food Facts' | 'Open Beauty Facts' | 'Open Products Facts';
+export type FuenteCatalogo = 'INVIMA' | 'Open Food Facts' | 'Open Beauty Facts' | 'Open Products Facts' | 'UPCitemdb';
 
 export type SugerenciaCatalogo = {
   id: string;
@@ -36,8 +36,8 @@ export type SugerenciaCatalogo = {
 
 const CUM_URL = 'https://www.datos.gov.co/resource/i7cb-raxc.json';
 const UA = 'nn-tienda/1.0 (punto de venta)';
-export { nombreBonito } from './nombres';
-import { nombreBonito } from './nombres';
+export { nombreBonito } from './nombres.ts';
+import { nombreBonito } from './nombres.ts';
 
 type FilaCum = {
   expediente?: string; producto?: string; titular?: string; registrosanitario?: string; estadoregistro?: string;
@@ -187,7 +187,37 @@ export async function buscarPorCodigo(codigo: string): Promise<SugerenciaCatalog
       categoria: FUENTES_CODIGO[i].categoria,
     });
   });
+  // Si las bases abiertas no lo tienen, se prueba UPCitemdb (gratis, sin clave, pocas consultas al día).
+  // De ahí solo se toma el nombre: sus fotos vienen de sitios de todo tipo y no se copian.
+  if (resultado.length === 0) {
+    const otro = await buscarEnUpcItemDb(codigo);
+    if (otro) resultado.push(otro);
+  }
   return resultado;
+}
+
+type RespuestaUpc = { code?: string; items?: { ean?: string; upc?: string; title?: string; brand?: string; size?: string }[] };
+
+/** Nombre del producto según UPCitemdb (base mundial de códigos). Devuelve null si no lo tiene o no responde. */
+async function buscarEnUpcItemDb(codigo: string): Promise<SugerenciaCatalogo | null> {
+  const r = await pedirJson<RespuestaUpc>(`https://api.upcitemdb.com/prod/trial/lookup?upc=${codigo}`, 6000);
+  const item = r?.code === 'OK' ? r.items?.find((x) => x.ean === codigo || x.upc === codigo || x.ean === codigo.padStart(13, '0')) : undefined;
+  const titulo = bonito(item?.title);
+  if (!item || !titulo) return null;
+  const marca = bonito(item.brand);
+  const nombre = [titulo, marca && !titulo.toLowerCase().includes(marca.toLowerCase()) ? marca : ''].filter(Boolean).join(' ').slice(0, 150);
+  return {
+    id: `UPCitemdb-${codigo}`,
+    fuente: 'UPCitemdb',
+    nombre,
+    laboratorio: marca || null,
+    registroSanitario: null, principioActivo: null, formaFarmaceutica: null, cum: null,
+    presentacion: bonito(item.size) || null,
+    nombreEmpaque: null, unidadesPorEmpaque: null,
+    codigoBarras: codigo,
+    imagenUrl: null,
+    categoria: null,
+  };
 }
 
 /** Busca en todo: si es un código de barras, en las bases por código; si es texto, en el INVIMA. */
@@ -214,7 +244,7 @@ export async function descargarImagenCatalogo(url: string): Promise<{ tipo: stri
     if (!r.ok) return null;
     const datos = Buffer.from(await r.arrayBuffer());
     if (datos.length > 500 * 1024) return null;
-    const { detectarTipoImagen } = await import('./imagenes');
+    const { detectarTipoImagen } = await import('./imagenes.ts');
     const tipo = detectarTipoImagen(datos);
     return tipo ? { tipo, datos } : null;
   } catch {

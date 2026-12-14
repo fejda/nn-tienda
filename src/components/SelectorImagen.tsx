@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { LADO_MAXIMO_IMAGEN, MAX_BYTES_IMAGEN, tamanoLegible } from '@/lib/imagenes';
+import { IMAGEN_POR_DEFECTO, LADO_MAXIMO_IMAGEN, MAX_BYTES_IMAGEN, tamanoLegible } from '@/lib/imagenes';
 
 type Props = {
   actual: string | null;   // foto que ya tiene el producto (si tiene)
@@ -70,7 +70,7 @@ export function SelectorImagen({ actual, error, perdida }: Props) {
       <div className="vista-imagen">
         {mostrar
           ? <img src={mostrar} alt="Foto del producto" />
-          : <span className="suave pequeno">Sin foto</span>}
+          : <img src={IMAGEN_POR_DEFECTO} alt="Imagen por defecto: el producto no tiene foto" title="Imagen por defecto" />}
       </div>
       <div className="selector-imagen-controles">
         <label htmlFor="imagen">Foto del producto (opcional)</label>

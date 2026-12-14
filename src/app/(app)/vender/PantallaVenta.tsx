@@ -123,11 +123,18 @@ export function PantallaVenta({ reciboAutomatico = false, esAdmin = false, marge
         elegir(p, p.coincideCaja || !p.vendePorUnidad ? 'CAJA' : 'UNIDAD');
         return;
       }
+      // Código de barras que no está en el inventario: el administrador pasa directo a guardarlo,
+      // con el nombre y la foto que traiga el catálogo (o la imagen por defecto)
+      if (alEnter && r.length === 0 && esAdmin && /^\d{8,14}$/.test(t.trim())) {
+        setResultados([]);
+        setCreando(t.trim());
+        return;
+      }
       setResultados(r);
     } finally {
       if (n === ultimaBusqueda.current) setBuscando(false);
     }
-  }, [elegir]);
+  }, [elegir, esAdmin]);
 
   // Busca mientras se escribe, con una pequeña pausa para no consultar en cada tecla
   useEffect(() => {
@@ -535,8 +542,9 @@ function NuevoRapido({ texto, margenSugerido, alCancelar, alGuardar }: {
   const [costo, setCosto] = useState('');
   const [margen, setMargen] = useState(textoMargen(margenSugerido));
   const [precio, setPrecio] = useState('');
-  const [stock, setStock] = useState('1');
+  const [stock, setStock] = useState('');
   const [fotoCatalogo, setFotoCatalogo] = useState('');
+  const [halladoEn, setHalladoEn] = useState<string | null>(null);
   const [buscandoCatalogo, setBuscandoCatalogo] = useState(esCodigo);
   const err = (c: string) => estado.errores?.[c];
 
@@ -552,11 +560,14 @@ function NuevoRapido({ texto, margenSugerido, alCancelar, alGuardar }: {
     let vigente = true;
     buscarCatalogo(texto)
       .then((r) => {
-        if (!vigente) return;
+        if (!vigente || r.error) return; // sin respuesta del catálogo: se escribe a mano
         const s = r.resultados.find((x) => x.codigoBarras === texto) ?? r.resultados[0];
         if (s) {
           setNombre((n) => n || s.nombre.slice(0, 150));
           if (s.imagenUrl) setFotoCatalogo(s.imagenUrl);
+          setHalladoEn(s.fuente);
+        } else {
+          setHalladoEn('');
         }
       })
       .catch(() => { /* sin catálogo: se escribe a mano */ })
@@ -584,7 +595,14 @@ function NuevoRapido({ texto, margenSugerido, alCancelar, alGuardar }: {
         <Link href={`/productos/nuevo${esCodigo ? `?codigo=${encodeURIComponent(texto)}` : ''}`}>el formulario completo</Link>.
       </p>
       {estado.general && <p className="mensaje error" role="alert">{estado.general}</p>}
-      {buscandoCatalogo && <p className="ayuda">Buscando el código en el catálogo…</p>}
+      {buscandoCatalogo && <p className="ayuda">Buscando el nombre y la foto de este código…</p>}
+      {!buscandoCatalogo && esCodigo && halladoEn && (
+        <p className="ayuda">Nombre tomado de {halladoEn}{fotoCatalogo ? ', con su foto' : '; no trae foto, queda la imagen por defecto'}. Revisa que esté bien.</p>
+      )}
+      {!buscandoCatalogo && esCodigo && halladoEn === '' && (
+        <p className="ayuda">No encontré este código en las bases públicas: escribe el nombre. Queda la imagen por defecto si no le tomas una foto.</p>
+      )}
+      <p className="ayuda">Escribe cuántas unidades hay y el precio.</p>
       <input type="hidden" name="imagenCatalogo" value={fotoCatalogo} />
       <div className="rejilla-2">
         <div style={{ gridColumn: '1 / -1' }}>

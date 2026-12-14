@@ -39,3 +39,6 @@ export function tamanoLegible(bytes: number): string {
   }
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
+
+/** Imagen que se muestra cuando un producto no tiene foto (no se guarda en la base). */
+export const IMAGEN_POR_DEFECTO = '/producto-sin-foto.svg';

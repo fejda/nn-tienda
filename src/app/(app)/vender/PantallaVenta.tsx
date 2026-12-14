@@ -10,7 +10,7 @@ import { EscanerCodigo } from '@/components/EscanerCodigo';
 import { Miniatura } from '@/components/Miniatura';
 import { SelectorImagen } from '@/components/SelectorImagen';
 import { crearProductoRapido, type EstadoRapido } from '../productos/acciones';
-import { buscarCatalogo } from '../productos/catalogo-acciones';
+import { buscarCatalogo, buscarFotosInternet } from '../productos/catalogo-acciones';
 import { leerMargen, margenDe, pesosParaCampo, precioConGanancia, textoMargen } from '@/lib/ganancia';
 
 type Linea = LineaCarrito & { clave: number; producto: ProductoVenta; texto: string; textoPrecio: string };
@@ -545,6 +545,8 @@ function NuevoRapido({ texto, margenSugerido, alCancelar, alGuardar }: {
   const [stock, setStock] = useState('');
   const [fotoCatalogo, setFotoCatalogo] = useState('');
   const [halladoEn, setHalladoEn] = useState<string | null>(null);
+  const [fotosInternet, setFotosInternet] = useState<string[]>([]);
+  const [buscandoFotos, setBuscandoFotos] = useState(false);
   const [buscandoCatalogo, setBuscandoCatalogo] = useState(esCodigo);
   const err = (c: string) => estado.errores?.[c];
 
@@ -574,6 +576,22 @@ function NuevoRapido({ texto, margenSugerido, alCancelar, alGuardar }: {
       .finally(() => { if (vigente) setBuscandoCatalogo(false); });
     return () => { vigente = false; };
   }, [esCodigo, texto]);
+
+  // Sin foto en las bases abiertas: se buscan fotos en internet (Brave) y se pone la primera.
+  // Si la tienda no tiene clave de Brave, queda la imagen por defecto.
+  const fotosPedidas = useRef(false);
+  useEffect(() => {
+    if (!esCodigo || buscandoCatalogo || fotoCatalogo || fotosPedidas.current) return;
+    fotosPedidas.current = true;
+    setBuscandoFotos(true);
+    buscarFotosInternet(nombre.trim().length >= 3 ? nombre : texto)
+      .then((r) => {
+        setFotosInternet(r.fotos);
+        if (r.fotos[0]) setFotoCatalogo((f) => f || r.fotos[0]);
+      })
+      .catch(() => { /* sin fotos de internet */ })
+      .finally(() => setBuscandoFotos(false));
+  }, [esCodigo, buscandoCatalogo, fotoCatalogo, nombre, texto]);
 
   // Costo + % -> precio; precio a mano -> %
   function conCosto(c: string, m: string) {
@@ -642,7 +660,23 @@ function NuevoRapido({ texto, margenSugerido, alCancelar, alGuardar }: {
           {err('precioUnidad') && <p className="error-campo">{err('precioUnidad')}</p>}
         </div>
       </div>
-      <SelectorImagen actual={fotoCatalogo || null} error={err('imagen')} />
+      {buscandoFotos && <p className="ayuda">Buscando fotos del producto en internet…</p>}
+      {fotosInternet.length > 0 && (
+        <div className="fotos-internet" role="group" aria-label="Fotos encontradas en internet">
+          <p className="ayuda">Fotos de internet: toca la que corresponda, o «Ninguna» para dejar la imagen por defecto.</p>
+          <div className="fila">
+            {fotosInternet.map((f, i) => (
+              <button key={f} type="button" className={`foto-opcion${fotoCatalogo === f ? ' elegida' : ''}`}
+                      aria-pressed={fotoCatalogo === f} onClick={() => setFotoCatalogo(f)}>
+                <img src={f} alt={`Opción ${i + 1}`} referrerPolicy="no-referrer" />
+              </button>
+            ))}
+            <button type="button" className={`foto-opcion ninguna${fotoCatalogo === '' ? ' elegida' : ''}`}
+                    aria-pressed={fotoCatalogo === ''} onClick={() => setFotoCatalogo('')}>Ninguna</button>
+          </div>
+        </div>
+      )}
+      <SelectorImagen key={fotoCatalogo} actual={fotoCatalogo || null} error={err('imagen')} />
       <div className="acciones-form">
         <button type="submit" disabled={guardando}>{guardando ? 'Guardando…' : 'Guardar y vender'}</button>
         <button type="button" className="secundario" onClick={alCancelar}>Cancelar</button>

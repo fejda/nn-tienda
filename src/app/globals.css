@@ -312,3 +312,9 @@ details > summary::-webkit-details-marker { display: none; }
 .no-encontrado p { margin: 0; }
 .precio-linea { display: flex; align-items: center; gap: .3rem; margin-top: .15rem; }
 .precio-linea input { width: 96px; min-height: 32px; padding: .2rem .4rem; text-align: right; }
+.fotos-internet .fila { gap: .5rem; flex-wrap: wrap; }
+.foto-opcion { width: 76px; height: 76px; padding: 0; border-radius: 10px; border: 2px solid var(--borde);
+  background: #fff; overflow: hidden; display: inline-flex; align-items: center; justify-content: center; }
+.foto-opcion img { width: 100%; height: 100%; object-fit: contain; }
+.foto-opcion.elegida { border-color: var(--acento); box-shadow: 0 0 0 2px var(--acento); }
+.foto-opcion.ninguna { color: var(--suave); font-size: .85rem; }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buscarPorCodigo } from '../src/lib/catalogo.ts';
+import { buscarPorCodigo, fotosEnInternet, nombreDeTitulo } from '../src/lib/catalogo.ts';
 
 // Respuestas simuladas de las bases de códigos (no se sale a internet en las pruebas)
 function simular(respuestas: Record<string, unknown>) {
@@ -47,4 +47,42 @@ test('código que nadie tiene: lista vacía (se escribe a mano con la imagen por
   try {
     assert.deepEqual(await buscarPorCodigo('7700552000314'), []);
   } finally { s.restaurar(); }
+});
+
+test('si nadie lo tiene y hay clave de Brave, toma el nombre de internet', async () => {
+  process.env.BRAVE_SEARCH_API_KEY = 'clave-de-prueba';
+  const s = simular({
+    'openfoodfacts.org/api': {}, 'upcitemdb.com': { code: 'OK', items: [] },
+    'api.search.brave.com/res/v1/web': { web: { results: [
+      { title: '7702059201027 - Código de barras' },
+      { title: 'Azúcar Morena Incauca 500 g - Tiendas D1 | Domicilios' },
+    ] } },
+  });
+  try {
+    const r = await buscarPorCodigo('7702059201027');
+    assert.equal(r?.[0].fuente, 'Internet (Brave)');
+    assert.equal(r?.[0].nombre, 'Azúcar Morena Incauca 500 g');
+  } finally { s.restaurar(); delete process.env.BRAVE_SEARCH_API_KEY; }
+});
+
+test('fotos de internet: solo miniaturas servidas por Brave, y nada sin clave', async () => {
+  assert.equal(await fotosEnInternet('Azúcar morena Incauca'), null);
+  process.env.BRAVE_SEARCH_API_KEY = 'clave-de-prueba';
+  const s = simular({
+    'api.search.brave.com/res/v1/images': { results: [
+      { thumbnail: { src: 'https://imgs.search.brave.com/abc/rs:fit:500:0/foto1.jpg' } },
+      { thumbnail: { src: 'https://otro-sitio.example/foto.jpg' } },
+      { thumbnail: { src: 'https://imgs.search.brave.com/def/rs:fit:500:0/foto2.jpg' } },
+    ] },
+  });
+  try {
+    const f = await fotosEnInternet('Azúcar morena Incauca');
+    assert.deepEqual(f, ['https://imgs.search.brave.com/abc/rs:fit:500:0/foto1.jpg', 'https://imgs.search.brave.com/def/rs:fit:500:0/foto2.jpg']);
+    assert.ok(s.pedidos[0].includes('country=CO'));
+  } finally { s.restaurar(); delete process.env.BRAVE_SEARCH_API_KEY; }
+});
+
+test('limpia títulos de páginas para sacar el nombre', () => {
+  assert.equal(nombreDeTitulo('Leche Alpina Entera 200 ml - Éxito', '7702001045204'), 'Leche Alpina Entera 200 ml');
+  assert.equal(nombreDeTitulo('EAN 7702001045204 | Barcode lookup', '7702001045204'), null);
 });

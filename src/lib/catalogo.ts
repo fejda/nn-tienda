@@ -15,7 +15,7 @@ import 'server-only';
  * de entorno SOCRATA_APP_TOKEN (opcional).
  */
 
-export type FuenteCatalogo = 'INVIMA' | 'Open Food Facts' | 'Open Beauty Facts' | 'Open Products Facts' | 'UPCitemdb';
+export type FuenteCatalogo = 'INVIMA' | 'Open Food Facts' | 'Open Beauty Facts' | 'Open Products Facts' | 'UPCitemdb' | 'Internet (Brave)';
 
 export type SugerenciaCatalogo = {
   id: string;
@@ -66,13 +66,14 @@ function empaqueDe(desc: string): string | null {
   return m[1] === 'blister' ? 'blíster' : m[1];
 }
 
-async function pedirJson<T>(url: string, ms = 7000, encabezados: Record<string, string> = {}): Promise<T | null> {
+async function pedirJson<T>(url: string, ms = 7000, encabezados: Record<string, string> = {}, vacioSi404 = false): Promise<T | null> {
   try {
     const r = await fetch(url, {
       headers: { 'User-Agent': UA, Accept: 'application/json', ...encabezados },
       signal: AbortSignal.timeout(ms),
       next: { revalidate: 86_400 }, // un día: los registros no cambian a cada rato
     });
+    if (vacioSi404 && r.status === 404) return {} as T; // la base respondió: no tiene ese código
     if (!r.ok) return null;
     return (await r.json()) as T;
   } catch {
@@ -149,6 +150,7 @@ const FUENTES_CODIGO: { fuente: FuenteCatalogo; base: string; categoria: string 
 export const HOSTS_IMAGEN_CATALOGO = [
   'images.openfoodfacts.org', 'images.openbeautyfacts.org', 'images.openproductsfacts.org',
   'static.openfoodfacts.org', 'static.openbeautyfacts.org', 'static.openproductsfacts.org',
+  'imgs.search.brave.com', // miniaturas de la búsqueda de imágenes de Brave (siempre pasan por su servidor)
 ];
 
 /** Busca un código de barras en las bases abiertas. */
@@ -156,7 +158,7 @@ export async function buscarPorCodigo(codigo: string): Promise<SugerenciaCatalog
   if (!/^\d{8,14}$/.test(codigo)) return [];
   const campos = 'product_name,product_name_es,generic_name_es,brands,quantity,image_front_small_url,image_small_url,categories';
   const respuestas = await Promise.all(
-    FUENTES_CODIGO.map((f) => pedirJson<RespuestaOff>(`${f.base}/api/v2/product/${codigo}.json?fields=${campos}`, 6000)),
+    FUENTES_CODIGO.map((f) => pedirJson<RespuestaOff>(`${f.base}/api/v2/product/${codigo}.json?fields=${campos}`, 6000, {}, true)),
   );
   if (respuestas.every((r) => r === null)) return null;
   const resultado: SugerenciaCatalogo[] = [];
@@ -193,6 +195,18 @@ export async function buscarPorCodigo(codigo: string): Promise<SugerenciaCatalog
     const otro = await buscarEnUpcItemDb(codigo);
     if (otro) resultado.push(otro);
   }
+  // Último intento, si la tienda tiene clave de Brave Search: el nombre que sale en internet para ese código.
+  if (resultado.length === 0) {
+    const nombre = await nombreEnInternet(codigo);
+    if (nombre) {
+      resultado.push({
+        id: `Brave-${codigo}`, fuente: 'Internet (Brave)', nombre,
+        laboratorio: null, registroSanitario: null, principioActivo: null, formaFarmaceutica: null, cum: null,
+        presentacion: null, nombreEmpaque: null, unidadesPorEmpaque: null,
+        codigoBarras: codigo, imagenUrl: null, categoria: null,
+      });
+    }
+  }
   return resultado;
 }
 
@@ -220,6 +234,62 @@ async function buscarEnUpcItemDb(codigo: string): Promise<SugerenciaCatalogo | n
   };
 }
 
+// ---------- Brave Search (opcional) ----------
+// Solo funciona si en Vercel está la variable BRAVE_SEARCH_API_KEY (cuenta del dueño de la tienda).
+// Se usa poco: solo cuando las bases abiertas no traen el nombre o la foto.
+
+const BRAVE = 'https://api.search.brave.com/res/v1';
+const claveBrave = () => process.env.BRAVE_SEARCH_API_KEY?.trim() || '';
+export const busquedaInternetActiva = () => claveBrave() !== '';
+
+type RespuestaBraveWeb = { web?: { results?: { title?: string }[] } };
+type RespuestaBraveImagenes = { results?: { thumbnail?: { src?: string } }[] };
+
+/** "Leche Alpina Entera 200 ml - Éxito | Tienda" -> "Leche Alpina Entera 200 ml". Descarta títulos que no son un producto. */
+export function nombreDeTitulo(titulo: string, codigo: string): string | null {
+  const parte = titulo.split(/\s[|–—-]\s|\s\|/)[0];
+  const limpio = bonito(parte.replace(codigo, '').replace(/\b(EAN|UPC|GTIN|c[oó]digo de barras|barcode)\b[:\s]*/gi, ''));
+  if (limpio.length < 4 || !/[a-záéíóúñ]{3,}/i.test(limpio)) return null;
+  if (/^(search|buscar|resultados|results|productos?|products?)\b/i.test(limpio)) return null;
+  return limpio.slice(0, 150);
+}
+
+/** Nombre del producto según los resultados de internet para ese código (o null). */
+export async function nombreEnInternet(codigo: string): Promise<string | null> {
+  const clave = claveBrave();
+  if (!clave || !/^\d{8,14}$/.test(codigo)) return null;
+  const r = await pedirJson<RespuestaBraveWeb>(
+    `${BRAVE}/web/search?q=${codigo}&country=CO&search_lang=es&count=5`, 6000,
+    { 'X-Subscription-Token': clave });
+  for (const res of r?.web?.results ?? []) {
+    const n = res.title ? nombreDeTitulo(res.title, codigo) : null;
+    if (n) return n;
+  }
+  return null;
+}
+
+/** Hasta `cuantas` fotos de internet para un producto (miniaturas servidas por Brave). Null si no hay clave o falló. */
+export async function fotosEnInternet(texto: string, cuantas = 4): Promise<string[] | null> {
+  const clave = claveBrave();
+  const q = texto.trim().slice(0, 120);
+  if (!clave || q.length < 3) return null;
+  const r = await pedirJson<RespuestaBraveImagenes>(
+    `${BRAVE}/images/search?q=${encodeURIComponent(q)}&country=CO&search_lang=es&safesearch=strict&count=${cuantas * 2}`, 7000,
+    { 'X-Subscription-Token': clave });
+  if (!r) return null;
+  const fotos: string[] = [];
+  for (const res of r.results ?? []) {
+    const src = res.thumbnail?.src;
+    try {
+      if (src && new URL(src).protocol === 'https:' && HOSTS_IMAGEN_CATALOGO.includes(new URL(src).hostname) && !fotos.includes(src)) {
+        fotos.push(src);
+      }
+    } catch { /* dirección rara */ }
+    if (fotos.length >= cuantas) break;
+  }
+  return fotos;
+}
+
 /** Busca en todo: si es un código de barras, en las bases por código; si es texto, en el INVIMA. */
 export async function buscarEnCatalogo(texto: string): Promise<{ resultados: SugerenciaCatalogo[]; error: string | null }> {
   const t = texto.trim().slice(0, 80);
@@ -240,7 +310,7 @@ export async function descargarImagenCatalogo(url: string): Promise<{ tipo: stri
   try { u = new URL(url); } catch { return null; }
   if (u.protocol !== 'https:' || !HOSTS_IMAGEN_CATALOGO.includes(u.hostname)) return null;
   try {
-    const r = await fetch(u, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(8000), redirect: 'error' });
+    const r = await fetch(u, { headers: { 'User-Agent': UA, Accept: 'image/webp,image/jpeg,image/png' }, signal: AbortSignal.timeout(8000), redirect: 'error' });
     if (!r.ok) return null;
     const datos = Buffer.from(await r.arrayBuffer());
     if (datos.length > 500 * 1024) return null;

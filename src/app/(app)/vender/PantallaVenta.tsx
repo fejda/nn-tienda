@@ -219,7 +219,9 @@ export function PantallaVenta({ reciboAutomatico = false, esAdmin = false, marge
     setError(null);
     iniciar(async () => {
       const r = await registrarVenta({
-        lineas: carrito.map(({ productoId, presentacion, cantidad, precio }) => ({ productoId, presentacion, cantidad, precio })),
+        // El cajero no manda precio: el servidor cobra el guardado. Solo el administrador lo cambia.
+        lineas: carrito.map(({ productoId, presentacion, cantidad, precio }) =>
+          ({ productoId, presentacion, cantidad, ...(esAdmin ? { precio } : {}) })),
         metodoPago: metodo,
         montoPagado: metodo === 'EFECTIVO' ? pagado : total,
         cliente,
@@ -364,8 +366,13 @@ export function PantallaVenta({ reciboAutomatico = false, esAdmin = false, marge
               ) : null}
               <div>
                 <label htmlFor="precio-elegido">Precio por {nombrePresentacion(elegido.producto, elegido.presentacion)}</label>
-                <input id="precio-elegido" inputMode="decimal" value={elegido.textoPrecio}
-                       onChange={(e) => setElegido({ ...elegido, textoPrecio: e.target.value })} />
+                {esAdmin ? (
+                  <input id="precio-elegido" inputMode="decimal" value={elegido.textoPrecio}
+                         onChange={(e) => setElegido({ ...elegido, textoPrecio: e.target.value })} />
+                ) : (
+                  <input id="precio-elegido" value={pesos(leerPesos(elegido.textoPrecio))} readOnly
+                         title="Solo el administrador puede cambiar el precio" />
+                )}
               </div>
               <div>
                 <label htmlFor="cantidad-elegido">Cantidad</label>
@@ -398,9 +405,15 @@ export function PantallaVenta({ reciboAutomatico = false, esAdmin = false, marge
                 <div>
                   <strong>{l.producto.nombre}</strong>
                   <div className="precio-linea pequeno">
-                    <span className="suave">$</span>
-                    <input value={l.textoPrecio} onChange={(e) => cambiarPrecio(i, e.target.value)} inputMode="decimal"
-                           aria-label={`Precio de ${l.producto.nombre}`} aria-invalid={Number.isNaN(l.precio) || l.precio <= 0} />
+                    {esAdmin ? (
+                      <>
+                        <span className="suave">$</span>
+                        <input value={l.textoPrecio} onChange={(e) => cambiarPrecio(i, e.target.value)} inputMode="decimal"
+                               aria-label={`Precio de ${l.producto.nombre}`} aria-invalid={Number.isNaN(l.precio) || l.precio <= 0} />
+                      </>
+                    ) : (
+                      <span>{pesos(l.precio)}</span>
+                    )}
                     <span className="suave">/ {nombrePres}</span>
                   </div>
                   {normal !== null && !Number.isNaN(l.precio) && l.precio !== normal && (

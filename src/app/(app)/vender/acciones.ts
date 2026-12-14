@@ -72,14 +72,25 @@ type FilaBloqueada = {
 
 class ErrorVenta extends Error {}
 
+/** El precio que se cobra en una línea: el escrito a mano solo si quien vende es administrador. */
+function precioDeLinea(escrito: number | undefined, guardado: number, esAdmin: boolean, nombre: string): number {
+  if (escrito === undefined || escrito === guardado) return guardado;
+  if (!esAdmin) {
+    throw new ErrorVenta(`Solo el administrador puede cambiar el precio. "${nombre}" va a su precio normal: quítalo y vuelve a agregarlo.`);
+  }
+  return escrito;
+}
+
 /**
  * Registra una venta. Todo pasa en UNA transacción:
  * si algo falla (por ejemplo, no alcanza el stock), no se guarda nada.
  * Los totales se calculan AQUÍ en el servidor. El precio de cada producto es el guardado, salvo que
- * quien vende lo haya cambiado a mano en la pantalla (queda registrado en el detalle de la venta).
+ * el administrador lo haya cambiado a mano en la pantalla (queda registrado en el detalle de la venta).
+ * Un cajero no puede cambiar el precio: si lo intenta, la venta no se guarda.
  */
 export async function registrarVenta(datos: unknown): Promise<ResultadoVenta> {
   const usuario = await requerirUsuario();
+  const esAdmin = usuario.rol === 'ADMIN';
   const r = esquemaVenta.safeParse(datos);
   if (!r.success) return { ok: false, error: r.error.issues[0]?.message ?? 'Datos de la venta no válidos' };
   const { lineas, metodoPago, montoPagado, cliente, clienteDocumento } = r.data;
@@ -125,7 +136,7 @@ export async function registrarVenta(datos: unknown): Promise<ResultadoVenta> {
           if (l.cantidad % 1000 !== 0) {
             throw new ErrorVenta(`Los ${plural(p.nombre_empaque)} de "${p.nombre}" van en números enteros; escribiste ${cantidad(l.cantidad)}.`);
           }
-          precio = l.precio ?? aCentavos(p.precio_caja);
+          precio = precioDeLinea(l.precio, aCentavos(p.precio_caja), esAdmin, p.nombre);
           unidades = l.cantidad * p.unidades_por_caja;
           detalle = `${p.nombre_empaque} x${p.unidades_por_caja}`;
         } else {
@@ -135,7 +146,7 @@ export async function registrarVenta(datos: unknown): Promise<ResultadoVenta> {
           if (porPieza && l.cantidad % 1000 !== 0) {
             throw new ErrorVenta(`"${p.nombre}" se vende por unidades enteras (una botella, un paquete…); escribiste ${cantidad(l.cantidad)}.`);
           }
-          precio = l.precio ?? aCentavos(p.precio_unidad);
+          precio = precioDeLinea(l.precio, aCentavos(p.precio_unidad), esAdmin, p.nombre);
           unidades = l.cantidad;
           detalle = porPieza ? 'und' : p.unidad_medida.toLowerCase();
         }

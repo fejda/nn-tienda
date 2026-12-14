@@ -1,4 +1,5 @@
 import 'server-only';
+import type { PoolClient } from 'pg';
 import { consulta, unaFila } from './db';
 import { aCentavos, aMilesimas, type UnidadMedida } from './numeros';
 
@@ -114,6 +115,30 @@ export function normalizarBusqueda(texto: string): string {
 /** Palabras sueltas de la búsqueda, sin tildes ni mayúsculas (máximo 8). */
 export function palabrasBusqueda(texto: string): string[] {
   return normalizarBusqueda(texto).split(/\s+/).filter(Boolean).slice(0, 8);
+}
+
+/** Nombre para comparar: sin tildes, sin mayúsculas y sin espacios de más. */
+export function nombreComparable(nombre: string): string {
+  return normalizarBusqueda(nombre).replace(/\s+/g, ' ').trim();
+}
+
+const NOMBRE_COMPARABLE_SQL =
+  `btrim(regexp_replace(lower(translate(p.nombre, '${CON_TILDE}', '${SIN_TILDE}')), '[[:space:]]+', ' ', 'g'))`;
+
+/**
+ * Si otro producto activo ya se llama igual (sin contar tildes, mayúsculas ni espacios de más),
+ * devuelve su nombre tal como está guardado.
+ */
+export async function nombreRepetido(nombre: string, excluirId: number | null, db?: PoolClient): Promise<string | null> {
+  const sql = `SELECT p.nombre FROM productos p
+                WHERE p.activo = TRUE AND ${NOMBRE_COMPARABLE_SQL} = $1 AND p.id <> COALESCE($2, 0)
+                ORDER BY p.id LIMIT 1`;
+  const params = [nombreComparable(nombre), excluirId];
+  if (db) {
+    const r = await db.query<{ nombre: string }>(sql, params);
+    return r.rows[0]?.nombre ?? null;
+  }
+  return (await unaFila<{ nombre: string }>(sql, params))?.nombre ?? null;
 }
 
 /** Escapa % y _ para usarlos tal cual dentro de LIKE. */

@@ -1,5 +1,6 @@
 'use server';
 
+import { nombreRepetido } from '@/lib/productos';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { requerirAdmin } from '@/lib/auth';
@@ -162,6 +163,8 @@ export async function guardarCompra(datos: unknown): Promise<ResultadoCompra> {
               'SELECT nombre FROM productos WHERE codigo_barras = $1 OR codigo_barras_caja = $1', [codigo]);
             if (otro.rowCount) fallar(`el código ${codigo} ya lo tiene "${otro.rows[0].nombre}". Elige ese producto en vez de crear uno nuevo.`);
           }
+          const mismoNombre = await nombreRepetido(nv.nombre, null, db);
+          if (mismoNombre) fallar(`ya hay un producto llamado "${mismoNombre}". Elige ese producto en vez de crear uno nuevo.`);
           const costoUnidad = g.enEmpaques && nv.unidadesPorEmpaque ? Math.round(g.costo / nv.unidadesPorEmpaque) : g.costo;
           const nuevo = await db.query<{ id: number }>(
             `INSERT INTO productos (nombre, codigo_barras, unidad_medida, vende_por_unidad, precio_unidad, costo_unidad,

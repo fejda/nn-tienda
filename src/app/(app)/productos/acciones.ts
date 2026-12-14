@@ -9,7 +9,7 @@ import {
   cantidad, centavosATexto, milesimasATexto, NOMBRE_UNIDAD, plural, stockLegible, type UnidadMedida,
 } from '@/lib/numeros';
 import { detectarTipoImagen, MAX_BYTES_IMAGEN, tamanoLegible } from '@/lib/imagenes';
-import { productoPorId } from '@/lib/productos';
+import { nombreComparable, nombreRepetido, productoPorId } from '@/lib/productos';
 import { esFechaValida } from '@/lib/fechas';
 import { ajustarLotesAlStock } from '@/lib/lotes';
 import { descargarImagenCatalogo } from '@/lib/catalogo';
@@ -269,6 +269,17 @@ export async function guardarProducto(previo: EstadoProducto, form: FormData): P
     }
   }
 
+  // Nombre repetido: al crear, o al editar si se le cambió el nombre
+  // (un repetido que ya existía se puede seguir editando sin cambiarle el nombre).
+  if (d.nombre && !errores.nombre) {
+    const anterior = d.id === null ? null
+      : (await unaFila<{ nombre: string }>('SELECT nombre FROM productos WHERE id = $1', [d.id]))?.nombre ?? null;
+    if (anterior === null || nombreComparable(anterior) !== nombreComparable(d.nombre)) {
+      const otro = await nombreRepetido(d.nombre, d.id);
+      if (otro) errores.nombre = `Ya hay un producto llamado "${otro}". Búscalo y edítalo, o usa otro nombre (por ejemplo con la presentación o el laboratorio).`;
+    }
+  }
+
   if (d.sku && !errores.sku) {
     const otro = await unaFila<{ nombre: string }>(
       'SELECT nombre FROM productos WHERE lower(sku) = lower($1) AND id <> COALESCE($2, 0)', [d.sku, d.id]);
@@ -472,6 +483,11 @@ export async function crearProductoRapido(previo: EstadoRapido, form: FormData):
     }
   } else if (leer(form, 'imagenCatalogo')) {
     imagen = await descargarImagenCatalogo(leer(form, 'imagenCatalogo'));
+  }
+
+  if (nombre && !errores.nombre) {
+    const otro = await nombreRepetido(nombre, null);
+    if (otro) errores.nombre = `Ya hay un producto llamado "${otro}": búscalo en la venta en vez de crearlo.`;
   }
 
   if (codigoBarras && !errores.codigoBarras) {

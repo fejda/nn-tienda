@@ -19,6 +19,10 @@ export type VentaResumen = {
   metodoPago: MetodoPago;
   total: number;       // centavos
   articulos: number;   // cuántas líneas tiene
+  /** TIRILLA (recibo interno) o ELECTRONICA (factura electrónica) */
+  comprobante: 'TIRILLA' | 'ELECTRONICA';
+  /** Estado del envío de la factura electrónica (null si es tirilla) */
+  feEstado: string | null;
 };
 
 export type LineaVenta = {
@@ -42,17 +46,19 @@ export type VentaCompleta = VentaResumen & {
 type FilaVenta = {
   id: number; fecha_hora: Date; fecha: string; cajero: string; cliente: string | null; estado: 'COMPLETADA' | 'ANULADA';
   metodo_pago: MetodoPago; total: string; articulos: number;
+  tipo_comprobante: 'TIRILLA' | 'ELECTRONICA' | null; fe_estado: string | null;
 };
 
 const aResumen = (f: FilaVenta): VentaResumen => ({
   id: f.id, fechaHora: f.fecha_hora, fecha: f.fecha, cajero: f.cajero, cliente: f.cliente, estado: f.estado,
   metodoPago: f.metodo_pago, total: aCentavos(f.total), articulos: f.articulos,
+  comprobante: f.tipo_comprobante ?? 'TIRILLA', feEstado: f.fe_estado,
 });
 
 /** Ventas entre dos fechas (incluidas), las más nuevas primero. */
 export async function listarVentas(desde: string, hasta: string, limite = 2000): Promise<VentaResumen[]> {
   const filas = await consulta<FilaVenta>(
-    `SELECT v.id, v.fecha_hora, v.fecha, u.nombre_completo AS cajero, v.cliente, v.estado, v.metodo_pago, v.total,
+    `SELECT v.id, v.fecha_hora, v.fecha, u.nombre_completo AS cajero, v.cliente, v.estado, v.metodo_pago, v.total, v.tipo_comprobante, v.fe_estado,
             (SELECT count(*)::int FROM detalle_venta d WHERE d.venta_id = v.id) AS articulos
        FROM ventas v JOIN usuarios u ON u.id = v.usuario_id
       WHERE v.fecha BETWEEN $1 AND $2
@@ -64,7 +70,7 @@ export async function listarVentas(desde: string, hasta: string, limite = 2000):
 
 export async function ventaPorId(id: number): Promise<VentaCompleta | null> {
   const f = await unaFila<FilaVenta & { monto_pagado: string; vueltas: string; anulada_por: string | null; anulada_en: Date | null; cliente_documento: string | null }>(
-    `SELECT v.id, v.fecha_hora, v.fecha, u.nombre_completo AS cajero, v.cliente, v.cliente_documento, v.estado, v.metodo_pago, v.total,
+    `SELECT v.id, v.fecha_hora, v.fecha, u.nombre_completo AS cajero, v.cliente, v.cliente_documento, v.estado, v.metodo_pago, v.total, v.tipo_comprobante, v.fe_estado,
             v.monto_pagado, v.vueltas, a.nombre_completo AS anulada_por, v.anulada_en,
             (SELECT count(*)::int FROM detalle_venta d WHERE d.venta_id = v.id) AS articulos
        FROM ventas v JOIN usuarios u ON u.id = v.usuario_id LEFT JOIN usuarios a ON a.id = v.anulada_por

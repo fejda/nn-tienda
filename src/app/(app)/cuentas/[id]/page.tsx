@@ -48,6 +48,9 @@ export default async function PaginaCuenta({ params, searchParams }: Props) {
           {tienda.telefono && <div>Tel. {tienda.telefono}</div>}
         </header>
         {venta.estado === 'ANULADA' && <p style={{ textAlign: 'center' }}><span className="sello-anulada">ANULADA</span></p>}
+        {venta.comprobante === 'ELECTRONICA' && (
+          <p className="mensaje aviso no-imprimir">El cliente pidió factura electrónica. Queda {venta.feEstado === 'ENVIADA' ? 'enviada' : 'pendiente de enviar a la DIAN'}{venta.feEstado !== 'ENVIADA' ? ': la tienda aún no tiene un proveedor de facturación conectado (ver Datos de la tienda).' : '.'}</p>
+        )}
         <p>
           <strong>Cuenta #{venta.id}</strong><br />
           {fechaHora(venta.fechaHora)} · Atendió: {venta.cajero}

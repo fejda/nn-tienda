@@ -5,7 +5,8 @@ import { redirect } from 'next/navigation';
 import { requerirAdmin } from '@/lib/auth';
 import { transaccion } from '@/lib/db';
 import { hoyTienda } from '@/lib/fechas';
-import { centavosATexto } from '@/lib/numeros';
+import { aCentavos, centavosATexto, pesos } from '@/lib/numeros';
+import { anotar } from '@/lib/auditoria';
 import { resumenVentas } from '@/lib/ventas';
 
 /**
@@ -28,15 +29,22 @@ export async function cerrarCaja(form: FormData): Promise<void> {
     const ya = await db.query('SELECT 1 FROM cierres_caja WHERE fecha = $1', [fecha]);
     if (ya.rowCount) return 'ya';
     const r = await resumenVentas(fecha, fecha);
+    const apertura = await db.query<{ base: string }>('SELECT base FROM aperturas_caja WHERE fecha = $1', [fecha]);
+    const base = apertura.rowCount ? aCentavos(apertura.rows[0].base) : 0;
+    const esperado = base + r.porMetodo.EFECTIVO; // base inicial + lo que entró en efectivo
     const contadoCent = Math.round(contado * 100);
     await db.query(
       `INSERT INTO cierres_caja (fecha, usuario_id, num_transacciones, total_ventas, total_costo, ganancia,
-                                 efectivo_esperado, efectivo_contado, diferencia, observaciones)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+                                 efectivo_esperado, efectivo_contado, diferencia, observaciones, base_inicial, ventas_efectivo)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
       [fecha, admin.id, r.ventas, centavosATexto(r.total), centavosATexto(r.costo), centavosATexto(r.ganancia),
-        centavosATexto(r.porMetodo.EFECTIVO), centavosATexto(contadoCent),
-        centavosATexto(contadoCent - r.porMetodo.EFECTIVO), observaciones],
+        centavosATexto(esperado), centavosATexto(contadoCent), centavosATexto(contadoCent - esperado), observaciones,
+        centavosATexto(base), centavosATexto(r.porMetodo.EFECTIVO)],
     );
+    await anotar(db, {
+      usuarioId: admin.id, motivo: 'CAJA', descripcion: `Cerró la caja: esperado ${pesos(esperado)}, contado ${pesos(contadoCent)}`,
+      despues: { efectivo_contado: centavosATexto(contadoCent), diferencia: centavosATexto(contadoCent - esperado) },
+    });
     return 'ok';
   });
 

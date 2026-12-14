@@ -18,6 +18,8 @@ export default async function Mas() {
         <Link href="/vencimientos">Vencimientos</Link>
         {admin && <Link href="/cierre">Cierre de caja</Link>}
         {admin && <Link href="/productos/nuevo">Nuevo producto</Link>}
+        {admin && <Link href="/categorias">Categorías y % de ganancia</Link>}
+        {admin && <Link href="/auditoria">Auditoría de cambios</Link>}
         {admin && <Link href="/usuarios">Usuarios</Link>}
         {admin && <Link href="/ajustes">Datos de la tienda</Link>}
         <Link href="/mi-cuenta">Mi cuenta y contraseña</Link>

@@ -50,14 +50,22 @@ export async function unaFila<T extends QueryResultRow>(sql: string, params: unk
   return filas[0] ?? null;
 }
 
+/** Quién hace el cambio y por qué: la base de datos lo anota en la auditoría (ver db/schema.sql). */
+export type ContextoAuditoria = { usuarioId: number; motivo: string };
+
 /**
  * Ejecuta varias consultas como una TRANSACCIÓN: o se guardan todas o ninguna.
  * Si algo lanza un error dentro de `trabajo`, se hace ROLLBACK automáticamente.
+ * Con `contexto`, los cambios de precio o inventario quedan auditados a nombre de ese usuario.
  */
-export async function transaccion<T>(trabajo: (cliente: PoolClient) => Promise<T>): Promise<T> {
+export async function transaccion<T>(trabajo: (cliente: PoolClient) => Promise<T>, contexto?: ContextoAuditoria): Promise<T> {
   const cliente = await pool().connect();
   try {
     await cliente.query('BEGIN');
+    if (contexto) {
+      await cliente.query("SELECT set_config('nn.usuario_id', $1, true), set_config('nn.motivo', $2, true)",
+        [String(contexto.usuarioId), contexto.motivo]);
+    }
     const resultado = await trabajo(cliente);
     await cliente.query('COMMIT');
     return resultado;

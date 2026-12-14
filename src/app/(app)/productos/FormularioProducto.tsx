@@ -12,7 +12,7 @@ import { leerMargen, margenDe, pesosParaCampo, precioConGanancia, textoMargen } 
 
 type Props = {
   inicial: Record<string, string>; // valores iniciales (vacío si es nuevo)
-  categorias: { id: number; nombre: string }[];
+  categorias: { id: number; nombre: string; margen?: number | null }[];
 };
 
 export function FormularioProducto({ inicial, categorias }: Props) {
@@ -125,6 +125,27 @@ export function FormularioProducto({ inicial, categorias }: Props) {
     if (campoMargen && m !== null) campoMargen.value = textoMargen(Math.max(0, m));
   }
 
+  /** Al elegir categoría: si el producto no tiene % de ganancia propio, se usa el de la categoría. */
+  function elegirCategoria(id: string) {
+    setCategoria(id);
+    const c = categorias.find((x) => String(x.id) === id);
+    const campoMargen = campo('margen');
+    if (c?.margen != null && campoMargen && campoMargen.value.trim() === '') {
+      campoMargen.value = textoMargen(c.margen);
+      recalcularPrecios();
+    }
+  }
+
+  /** Precio de una unidad suelta sacado del precio del empaque (redondeado hacia arriba a $50). */
+  function unidadDesdeEmpaque() {
+    const pc = aNumero(campo('precioCaja')?.value ?? '');
+    const u = unidadesEmpaque();
+    const pu = campo('precioUnidad');
+    if (!pu || !Number.isFinite(pc) || pc <= 0 || !Number.isFinite(u)) return;
+    pu.value = pesosParaCampo(Math.ceil((pc * 100) / u / 5000) * 5000);
+    ajustarMargen('unidad');
+  }
+
   function ponerCodigo(campo: string, valor: string) {
     const input = document.getElementById(campo) as HTMLInputElement | null;
     if (input) input.value = valor;
@@ -157,7 +178,7 @@ export function FormularioProducto({ inicial, categorias }: Props) {
         <div className="rejilla-2">
           <div>
             <label htmlFor="categoriaId">Categoría</label>
-            <select id="categoriaId" name="categoriaId" value={categoria} onChange={(e) => setCategoria(e.target.value)}>
+            <select id="categoriaId" name="categoriaId" value={categoria} onChange={(e) => elegirCategoria(e.target.value)}>
               <option value="">Sin categoría</option>
               {categorias.map((c) => <option key={c.id} value={String(c.id)}>{c.nombre}</option>)}
               <option value="nueva">+ Nueva categoría…</option>
@@ -195,6 +216,11 @@ export function FormularioProducto({ inicial, categorias }: Props) {
         {escaneando === 'codigoBarras' && (
           <EscanerCodigo alLeer={(c) => ponerCodigo('codigoBarras', c)} alCerrar={() => setEscaneando(null)} />
         )}
+
+        <label htmlFor="sku">Código interno (opcional)</label>
+        <input id="sku" name="sku" defaultValue={v('sku')} maxLength={40} {...marca('sku')} autoComplete="off"
+               placeholder="Tu propio código, por ejemplo MED-0012" />
+        {err('sku') && <p className="error-campo">{err('sku')}</p>}
 
         <label htmlFor="descripcion">Para qué sirve / notas (opcional)</label>
         <textarea id="descripcion" name="descripcion" defaultValue={v('descripcion')} rows={2} maxLength={2000} {...marca('descripcion')} />
@@ -335,6 +361,11 @@ export function FormularioProducto({ inicial, categorias }: Props) {
               <input id="precioUnidad" name="precioUnidad" inputMode="decimal" defaultValue={v('precioUnidad')} placeholder="Ej.: 1800"
                      onChange={() => ajustarMargen('unidad')} {...marca('precioUnidad')} />
               {err('precioUnidad') && <p className="error-campo">{err('precioUnidad')}</p>}
+              {conEmpaque && (
+                <button type="button" className="secundario chico" style={{ marginTop: '.4rem' }} onClick={unidadDesdeEmpaque}>
+                  Calcular desde el precio del {empaque || 'empaque'}
+                </button>
+              )}
             </div>
           )}
           {conEmpaque && (

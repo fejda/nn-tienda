@@ -12,6 +12,8 @@ export type Producto = {
   categoriaId: number | null;
   categoria: string | null;
   codigoBarras: string | null;
+  /** Código interno (opcional) */
+  sku: string | null;
   unidadMedida: UnidadMedida;
   vendePorUnidad: boolean;
   precioUnidad: number | null;     // centavos
@@ -46,7 +48,7 @@ type FilaProducto = {
   imagen_version: number | null;
   laboratorio: string | null; registro_sanitario: string | null; principio_activo: string | null;
   forma_farmaceutica: string | null; cum: string | null; requiere_formula: boolean;
-  margen: string | null;
+  margen: string | null; sku: string | null;
 };
 
 const SELECT_PRODUCTO = `
@@ -54,7 +56,7 @@ const SELECT_PRODUCTO = `
          p.vende_por_unidad, p.precio_unidad, p.costo_unidad, p.nombre_empaque, p.unidades_por_caja,
          p.precio_caja, p.codigo_barras_caja, p.stock, p.umbral_stock_bajo, p.descripcion, p.activo,
          p.imagen_version, p.laboratorio, p.registro_sanitario, p.principio_activo,
-         p.forma_farmaceutica, p.cum, p.requiere_formula, p.margen
+         p.forma_farmaceutica, p.cum, p.requiere_formula, p.margen, p.sku
     FROM productos p LEFT JOIN categorias c ON c.id = p.categoria_id`;
 
 export function aProducto(f: FilaProducto): Producto {
@@ -64,6 +66,7 @@ export function aProducto(f: FilaProducto): Producto {
     categoriaId: f.categoria_id,
     categoria: f.categoria,
     codigoBarras: f.codigo_barras,
+    sku: f.sku,
     unidadMedida: f.unidad_medida,
     vendePorUnidad: f.vende_por_unidad,
     precioUnidad: f.precio_unidad === null ? null : aCentavos(f.precio_unidad),
@@ -113,7 +116,8 @@ export async function buscarProductos(opciones: {
     condiciones.push(`(lower(p.nombre) LIKE $${params.length - 1}
                       OR lower(coalesce(p.principio_activo, '')) LIKE $${params.length - 1}
                       OR lower(coalesce(p.laboratorio, '')) LIKE $${params.length - 1}
-                      OR p.codigo_barras = $${params.length} OR p.codigo_barras_caja = $${params.length})`);
+                      OR p.codigo_barras = $${params.length} OR p.codigo_barras_caja = $${params.length}
+                      OR lower(p.sku) = lower($${params.length}))`);
   }
   if (opciones.categoriaId) {
     params.push(opciones.categoriaId);
@@ -138,8 +142,14 @@ export async function productoPorId(id: number): Promise<Producto | null> {
   return f ? aProducto(f) : null;
 }
 
-export async function listarCategorias(): Promise<{ id: number; nombre: string }[]> {
-  return consulta('SELECT id, nombre FROM categorias ORDER BY lower(nombre)');
+export type Categoria = { id: number; nombre: string; margen: number | null; descripcion: string | null; productos: number };
+
+export async function listarCategorias(): Promise<Categoria[]> {
+  const filas = await consulta<{ id: number; nombre: string; margen: string | null; descripcion: string | null; productos: number }>(
+    `SELECT c.id, c.nombre, c.margen, c.descripcion,
+            (SELECT count(*)::int FROM productos p WHERE p.categoria_id = c.id AND p.activo) AS productos
+       FROM categorias c ORDER BY lower(c.nombre)`);
+  return filas.map((f) => ({ ...f, id: Number(f.id), margen: f.margen === null ? null : Number(f.margen) }));
 }
 
 export async function contarAlertas(): Promise<{ bajos: number; agotados: number }> {

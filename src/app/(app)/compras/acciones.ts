@@ -227,7 +227,7 @@ export async function guardarCompra(datos: unknown): Promise<ResultadoCompra> {
       }
       await db.query('UPDATE compras SET total = $2 WHERE id = $1', [compraId, centavosATexto(total)]);
       return compraId;
-    });
+    }, { usuarioId: admin.id, motivo: 'COMPRA' });
     revalidatePath('/productos');
     revalidatePath('/compras');
     revalidatePath('/vencimientos');

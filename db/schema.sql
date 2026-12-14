@@ -254,3 +254,108 @@ CREATE TABLE IF NOT EXISTS catalogo_cargas (
     productos    INTEGER     NOT NULL,
     con_foto     INTEGER     NOT NULL
 );
+
+-- =====================================================================
+-- Levantamiento de requerimientos (diciembre 2026): base de caja, auditoría,
+-- factura electrónica opcional, % de ganancia por categoría y código interno.
+-- Todo con ADD COLUMN IF NOT EXISTS / CREATE ... IF NOT EXISTS: no se pierde nada de lo que ya hay.
+-- =====================================================================
+
+-- Código interno (SKU) opcional, distinto del código de barras
+ALTER TABLE productos ADD COLUMN IF NOT EXISTS sku VARCHAR(40);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_productos_sku ON productos (lower(sku)) WHERE sku IS NOT NULL;
+
+-- % de ganancia de la categoría: se sugiere a los productos de esa categoría que no tengan uno propio
+ALTER TABLE categorias ADD COLUMN IF NOT EXISTS margen NUMERIC(6,2)
+    CHECK (margen IS NULL OR (margen >= 0 AND margen <= 1000));
+ALTER TABLE categorias ADD COLUMN IF NOT EXISTS descripcion VARCHAR(200);
+
+-- ---------- Base de caja (efectivo con el que abre la caja cada día) ----------
+CREATE TABLE IF NOT EXISTS aperturas_caja (
+    fecha        DATE          PRIMARY KEY,
+    base         NUMERIC(14,2) NOT NULL CHECK (base >= 0),
+    usuario_id   BIGINT        NOT NULL REFERENCES usuarios(id),
+    creado_en    TIMESTAMPTZ   NOT NULL DEFAULT now(),
+    cambiado_por BIGINT REFERENCES usuarios(id),
+    cambiado_en  TIMESTAMPTZ
+);
+-- En el cierre: base + ventas en efectivo = efectivo esperado. Los cierres viejos quedan con base 0.
+ALTER TABLE cierres_caja ADD COLUMN IF NOT EXISTS base_inicial   NUMERIC(14,2) NOT NULL DEFAULT 0;
+ALTER TABLE cierres_caja ADD COLUMN IF NOT EXISTS ventas_efectivo NUMERIC(14,2);
+
+-- ---------- Comprobante al cobrar: tirilla o factura electrónica ----------
+ALTER TABLE ventas ADD COLUMN IF NOT EXISTS tipo_comprobante VARCHAR(12) NOT NULL DEFAULT 'TIRILLA';
+ALTER TABLE ventas ADD COLUMN IF NOT EXISTS fe_estado VARCHAR(12);        -- PENDIENTE hasta que haya proveedor
+ALTER TABLE ventas ADD COLUMN IF NOT EXISTS fe_referencia VARCHAR(80);    -- CUFE o número que dé el proveedor
+ALTER TABLE ventas ADD COLUMN IF NOT EXISTS cliente_correo VARCHAR(120);
+DO $$ BEGIN
+    ALTER TABLE ventas ADD CONSTRAINT ventas_tipo_comprobante CHECK (tipo_comprobante IN ('TIRILLA', 'ELECTRONICA'));
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN
+    ALTER TABLE ventas ADD CONSTRAINT ventas_fe_estado CHECK (fe_estado IS NULL OR fe_estado IN ('PENDIENTE', 'ENVIADA', 'RECHAZADA'));
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+-- Costo de UNA unidad en el momento de la venta (además del costo total que ya se guardaba)
+ALTER TABLE detalle_venta ADD COLUMN IF NOT EXISTS costo_unitario NUMERIC(12,2);
+UPDATE detalle_venta SET costo_unitario = round(costo_total / NULLIF(unidades_descontadas, 0), 2)
+ WHERE costo_unitario IS NULL;
+
+-- ---------- Auditoría: quién cambió precios, costos o inventario, y cuándo ----------
+CREATE TABLE IF NOT EXISTS auditoria (
+    id           BIGSERIAL PRIMARY KEY,
+    fecha_hora   TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    usuario_id   BIGINT REFERENCES usuarios(id),
+    motivo       VARCHAR(30)  NOT NULL,     -- EDICION, ENTRADA, COMPRA, VENTA, ANULACION, CAJA, ...
+    producto_id  BIGINT REFERENCES productos(id) ON DELETE SET NULL,
+    venta_id     BIGINT REFERENCES ventas(id) ON DELETE SET NULL,
+    descripcion  VARCHAR(300) NOT NULL,
+    antes        JSONB,
+    despues      JSONB
+);
+CREATE INDEX IF NOT EXISTS idx_auditoria_fecha ON auditoria (fecha_hora DESC);
+CREATE INDEX IF NOT EXISTS idx_auditoria_producto ON auditoria (producto_id, fecha_hora DESC);
+
+-- La base de datos anota sola cada cambio de precio, costo, % o inventario de un producto.
+-- La aplicación dice quién y por qué con set_config('nn.usuario_id' / 'nn.motivo') dentro de la transacción.
+-- Lo que se descuenta en una venta (o vuelve al anularla) no se anota aquí: la venta ya es el registro.
+CREATE OR REPLACE FUNCTION auditar_producto() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    motivo  TEXT := COALESCE(NULLIF(current_setting('nn.motivo', true), ''), 'SISTEMA');
+    usuario BIGINT := NULLIF(current_setting('nn.usuario_id', true), '')::bigint;
+    antes   JSONB := '{}'::jsonb;
+    despues JSONB := '{}'::jsonb;
+    campo   TEXT;
+    viejo   JSONB;
+    nuevo   JSONB;
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        INSERT INTO auditoria (usuario_id, motivo, producto_id, descripcion, despues)
+        VALUES (usuario, motivo, NEW.id, 'Creó el producto',
+                jsonb_build_object('precio_unidad', NEW.precio_unidad, 'precio_caja', NEW.precio_caja,
+                                   'costo_unidad', NEW.costo_unidad, 'margen', NEW.margen, 'stock', NEW.stock));
+        RETURN NEW;
+    END IF;
+    viejo := to_jsonb(OLD);
+    nuevo := to_jsonb(NEW);
+    FOREACH campo IN ARRAY ARRAY['precio_unidad', 'precio_caja', 'costo_unidad', 'margen', 'stock', 'activo', 'unidades_por_caja'] LOOP
+        IF viejo -> campo IS DISTINCT FROM nuevo -> campo THEN
+            antes := antes || jsonb_build_object(campo, viejo -> campo);
+            despues := despues || jsonb_build_object(campo, nuevo -> campo);
+        END IF;
+    END LOOP;
+    IF despues = '{}'::jsonb THEN RETURN NEW; END IF;
+    IF motivo IN ('VENTA', 'ANULACION') AND (SELECT array_agg(k) FROM jsonb_object_keys(despues) k) = ARRAY['stock'] THEN
+        RETURN NEW;
+    END IF;
+    INSERT INTO auditoria (usuario_id, motivo, producto_id, descripcion, antes, despues)
+    VALUES (usuario, motivo, NEW.id,
+            CASE WHEN despues ? 'activo' AND NOT NEW.activo THEN 'Quitó el producto de la lista'
+                 WHEN despues ? 'stock' AND (despues - 'stock') = '{}'::jsonb THEN 'Cambió el inventario'
+                 ELSE 'Cambió precio, costo o inventario' END,
+            antes, despues);
+    RETURN NEW;
+END $$;
+
+DROP TRIGGER IF EXISTS trg_auditar_producto ON productos;
+CREATE TRIGGER trg_auditar_producto AFTER INSERT OR UPDATE ON productos
+    FOR EACH ROW EXECUTE FUNCTION auditar_producto();

@@ -3,6 +3,8 @@ import { requerirUsuario } from '@/lib/auth';
 import { cajaCerradaHoy } from './acciones';
 import { PantallaVenta } from './PantallaVenta';
 import { leerAjustes } from '@/lib/ajustes';
+import { aperturaDe } from '@/lib/caja';
+import { hoyTienda } from '@/lib/fechas';
 
 export const metadata: Metadata = { title: 'Vender' };
 
@@ -16,7 +18,9 @@ export default async function PaginaVender() {
       </>
     );
   }
-  const ajustes = await leerAjustes();
+  const hoy = hoyTienda();
+  const [ajustes, apertura] = await Promise.all([leerAjustes(), aperturaDe(hoy)]);
   return <PantallaVenta reciboAutomatico={ajustes.recibo_automatico} esAdmin={usuario.rol === 'ADMIN'}
-                       margenSugerido={ajustes.margen_sugerido} />;
+                       margenSugerido={ajustes.margen_sugerido}
+                       baseCaja={apertura?.base ?? null} hoy={hoy} />;
 }

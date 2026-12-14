@@ -55,6 +55,7 @@ const esquemaBase = z.object({
   categoriaNueva: textoOpcional(60, 'el nombre de la categoría'),
   unidadMedida: z.enum(['UND', 'KG', 'LB', 'L'], 'Elige cómo se mide el producto.'),
   codigoBarras: codigo('el código de barras'),
+  sku: codigo('el código interno').refine((c) => c === null || c.length <= 40, 'El código interno es muy largo (máximo 40 caracteres).'),
   vendePorUnidad: z.boolean(),
   tieneEmpaque: z.boolean(),
   descripcion: textoOpcional(2000, 'las notas'),
@@ -78,7 +79,7 @@ function enUnidades(milesimas: number, unidad: UnidadMedida): string {
 
 /** Crear o editar un producto. Solo el administrador. */
 export async function guardarProducto(previo: EstadoProducto, form: FormData): Promise<EstadoProducto> {
-  await requerirAdmin();
+  const admin = await requerirAdmin();
 
   const valores: Record<string, string> = {};
   for (const [k, v] of form.entries()) if (typeof v === 'string') valores[k] = v;
@@ -121,6 +122,7 @@ export async function guardarProducto(previo: EstadoProducto, form: FormData): P
     categoriaNueva: leer(form, 'categoriaNueva'),
     unidadMedida: leer(form, 'unidadMedida') || 'UND',
     codigoBarras: leer(form, 'codigoBarras'),
+    sku: leer(form, 'sku'),
     vendePorUnidad: form.get('vendePorUnidad') === 'on',
     tieneEmpaque: form.get('tieneEmpaque') === 'on',
     descripcion: leer(form, 'descripcion'),
@@ -258,6 +260,12 @@ export async function guardarProducto(previo: EstadoProducto, form: FormData): P
     }
   }
 
+  if (d.sku && !errores.sku) {
+    const otro = await unaFila<{ nombre: string }>(
+      'SELECT nombre FROM productos WHERE lower(sku) = lower($1) AND id <> COALESCE($2, 0)', [d.sku, d.id]);
+    if (otro) errores.sku = `El código interno ${d.sku} ya lo tiene "${otro.nombre}". Cada producto lleva uno distinto.`;
+  }
+
   if (Object.keys(errores).length > 0 || stock === null || umbral === null) return fallar();
 
   const filaValores = [
@@ -266,7 +274,7 @@ export async function guardarProducto(previo: EstadoProducto, form: FormData): P
     nombreEmpaque, unidadesPorCaja, precioCaja === null ? null : centavosATexto(precioCaja), codigoCaja,
     milesimasATexto(stock), milesimasATexto(umbral), d.descripcion,
   ];
-  const datosDrogueria = [d.laboratorio, d.registroSanitario, d.principioActivo, d.formaFarmaceutica, d.cum, d.requiereFormula, margen];
+  const datosDrogueria = [d.laboratorio, d.registroSanitario, d.principioActivo, d.formaFarmaceutica, d.cum, d.requiereFormula, margen, d.sku];
 
   let id: number;
   try {
@@ -289,8 +297,8 @@ export async function guardarProducto(previo: EstadoProducto, form: FormData): P
                                   costo_unidad, nombre_empaque, unidades_por_caja, precio_caja,
                                   codigo_barras_caja, stock, umbral_stock_bajo, descripcion, categoria_id,
                                   laboratorio, registro_sanitario, principio_activo, forma_farmaceutica, cum,
-                                  requiere_formula, margen)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21) RETURNING id`,
+                                  requiere_formula, margen, sku)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22) RETURNING id`,
           [...filaValores, categoriaId, ...datosDrogueria],
         );
         productoId = Number(r.rows[0].id);
@@ -300,8 +308,8 @@ export async function guardarProducto(previo: EstadoProducto, form: FormData): P
                   precio_unidad=$5, costo_unidad=$6, nombre_empaque=$7, unidades_por_caja=$8, precio_caja=$9,
                   codigo_barras_caja=$10, stock=$11, umbral_stock_bajo=$12, descripcion=$13, categoria_id=$14,
                   laboratorio=$15, registro_sanitario=$16, principio_activo=$17, forma_farmaceutica=$18, cum=$19,
-                  requiere_formula=$20, margen=$21, actualizado_en=now()
-            WHERE id=$22 AND activo = TRUE RETURNING id`,
+                  requiere_formula=$20, margen=$21, sku=$22, actualizado_en=now()
+            WHERE id=$23 AND activo = TRUE RETURNING id`,
           [...filaValores, categoriaId, ...datosDrogueria, d.id],
         );
         if (r.rowCount === 0) throw new Error('NO_EXISTE');
@@ -327,14 +335,14 @@ export async function guardarProducto(previo: EstadoProducto, form: FormData): P
         await db.query('UPDATE productos SET imagen_version = NULL WHERE id = $1', [productoId]);
       }
       return productoId;
-    });
+    }, { usuarioId: admin.id, motivo: d.id === null ? 'CREACION' : 'EDICION' });
   } catch (e) {
     if (e instanceof Error && e.message === 'NO_EXISTE') {
       return fallar('Este producto ya no existe: alguien lo quitó de la lista. Vuelve a Productos.');
     }
     // Dos personas guardando el mismo código al mismo tiempo
     if (typeof e === 'object' && e && 'code' in e && e.code === '23505') {
-      return fallar('Ese código de barras lo acaba de guardar otro producto. Revisa el código y vuelve a guardar.');
+      return fallar('Ese código de barras o código interno lo acaba de guardar otro producto. Revísalo y vuelve a guardar.');
     }
     throw e;
   }
@@ -348,7 +356,7 @@ export type ErrorEntrada = 'numero' | 'negativo' | 'enteros' | 'cero' | 'grande'
 
 /** Sumar mercancía que llegó (no reemplaza el stock, lo aumenta). Puede traer lote y vencimiento. */
 export async function entradaMercancia(form: FormData): Promise<void> {
-  await requerirAdmin();
+  const admin = await requerirAdmin();
   const id = Number(form.get('id'));
   if (!Number.isInteger(id) || id <= 0) redirect('/productos');
   const p = await unaFila<{ unidades_por_caja: number | null; unidad_medida: string }>(
@@ -385,7 +393,7 @@ export async function entradaMercancia(form: FormData): Promise<void> {
         [id, lote || null, vence || null, milesimasATexto(total)],
       );
     }
-  });
+  }, { usuarioId: admin.id, motivo: 'ENTRADA' });
   revalidatePath('/productos');
   revalidatePath('/vencimientos');
   redirect(`/productos/${id}?entrada=ok`);
@@ -393,10 +401,12 @@ export async function entradaMercancia(form: FormData): Promise<void> {
 
 /** No se borra (las ventas viejas lo necesitan), solo se oculta. */
 export async function desactivarProducto(form: FormData): Promise<void> {
-  await requerirAdmin();
+  const admin = await requerirAdmin();
   const id = Number(form.get('id'));
   if (Number.isInteger(id)) {
-    await consulta('UPDATE productos SET activo = FALSE, actualizado_en = now() WHERE id = $1', [id]);
+    await transaccion(async (db) => {
+      await db.query('UPDATE productos SET activo = FALSE, actualizado_en = now() WHERE id = $1', [id]);
+    }, { usuarioId: admin.id, motivo: 'EDICION' });
   }
   revalidatePath('/productos');
   redirect('/productos?desactivado=1');
@@ -416,7 +426,7 @@ export type EstadoRapido = {
  * Se crea por unidad; luego se puede completar en Productos (caja, categoría, datos de droguería…).
  */
 export async function crearProductoRapido(previo: EstadoRapido, form: FormData): Promise<EstadoRapido> {
-  await requerirAdmin();
+  const admin = await requerirAdmin();
   const intento = (previo.intento ?? 0) + 1;
   const errores: Record<string, string> = {};
 
@@ -486,7 +496,7 @@ export async function crearProductoRapido(previo: EstadoRapido, form: FormData):
         await db.query('UPDATE productos SET imagen_version = extract(epoch FROM now())::int WHERE id = $1', [productoId]);
       }
       return productoId;
-    });
+    }, { usuarioId: admin.id, motivo: 'CREACION' });
   } catch (e) {
     if (typeof e === 'object' && e && 'code' in e && e.code === '23505') {
       return { errores: { codigoBarras: 'Ese código de barras lo acaba de guardar otro producto.' }, general: 'Ese código de barras lo acaba de guardar otro producto. Búscalo en la venta.', intento };

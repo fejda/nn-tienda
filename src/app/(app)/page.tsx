@@ -26,10 +26,18 @@ export default async function Inicio({ searchParams }: { searchParams: Promise<{
         <h1>Hola, {yo.nombre.split(' ')[0]}</h1>
         <div className="fila">
           {esAdmin && <Link href="/compras/nueva" className="boton secundario">Registrar compra</Link>}
-          {!cierre && <Link href="/vender" className="boton">Nueva venta</Link>}
         </div>
       </div>
       {cierre && <p className="mensaje aviso">La caja de hoy ya se cerró.</p>}
+
+      <nav className="accesos" aria-label="Accesos rápidos">
+        {!cierre && <Link href="/vender" className="acceso principal"><strong>Vender</strong><span>Escanear y cobrar</span></Link>}
+        <Link href="/productos" className="acceso"><strong>Productos</strong><span>Buscar, precios, existencias</span></Link>
+        <Link href="/cuentas" className="acceso"><strong>Cuentas</strong><span>Ventas y recibos</span></Link>
+        {esAdmin
+          ? <Link href="/cierre" className="acceso"><strong>Cierre de caja</strong><span>{cierre ? 'Ver el cierre de hoy' : 'Cuadrar el efectivo'}</span></Link>
+          : <Link href="/vencimientos" className="acceso"><strong>Vencimientos</strong><span>Lotes por vencer</span></Link>}
+      </nav>
 
       <div className="kpis">
         <div className="kpi"><span>Ventas de hoy</span><strong>{resumen.ventas}</strong></div>

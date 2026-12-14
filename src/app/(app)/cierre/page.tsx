@@ -4,8 +4,8 @@ import { cierreDe, ultimosCierres } from '@/lib/cierres';
 import { fechaCorta, hora, hoyTienda } from '@/lib/fechas';
 import { cantidad, pesos } from '@/lib/numeros';
 import { productosVendidos, resumenVentas } from '@/lib/ventas';
-import { BotonConfirmar } from '@/components/BotonConfirmar';
-import { cerrarCaja } from './acciones';
+import { aperturaDe } from '@/lib/caja';
+import { FormularioCierre } from './FormularioCierre';
 
 export const metadata: Metadata = { title: 'Cierre de caja' };
 
@@ -18,6 +18,8 @@ export default async function PaginaCierre({ searchParams }: Props) {
   const [cierre, resumen, vendidos, historial] = await Promise.all([
     cierreDe(hoy), resumenVentas(hoy, hoy), productosVendidos(hoy, hoy), ultimosCierres(),
   ]);
+  const apertura = await aperturaDe(hoy);
+  const base = apertura?.base ?? null;
 
   return (
     <>
@@ -29,35 +31,26 @@ export default async function PaginaCierre({ searchParams }: Props) {
       <div className="kpis">
         <div className="kpi"><span>Ventas</span><strong>{resumen.ventas}</strong></div>
         <div className="kpi"><span>Total vendido</span><strong>{pesos(resumen.total)}</strong></div>
-        <div className="kpi"><span>Efectivo esperado</span><strong>{pesos(resumen.porMetodo.EFECTIVO)}</strong></div>
-        <div className="kpi"><span>Ganancia</span><strong>{pesos(resumen.ganancia)}</strong></div>
+        <div className="kpi"><span>Efectivo esperado (base + efectivo)</span><strong>{pesos((cierre ? (cierre.baseInicial ?? 0) : (base ?? 0)) + resumen.porMetodo.EFECTIVO)}</strong></div>
+        <div className="kpi"><span>Ganancia del día</span><strong>{pesos(resumen.ganancia)}</strong></div>
       </div>
       <p className="pequeno suave">
-        Transferencias: {pesos(resumen.porMetodo.TRANSFERENCIA)} · Tarjeta: {pesos(resumen.porMetodo.TARJETA)}
+        Efectivo: {pesos(resumen.porMetodo.EFECTIVO)} · Transferencias: {pesos(resumen.porMetodo.TRANSFERENCIA)} · Tarjeta: {pesos(resumen.porMetodo.TARJETA)}
         {resumen.anuladas ? ` · ${resumen.anuladas} venta(s) anulada(s)` : ''}
       </p>
 
       {cierre ? (
         <div className="panel">
           <h2>Caja cerrada a las {hora(cierre.cerradoEn)} por {cierre.cajero}</h2>
-          <p>Efectivo contado: <strong>{pesos(cierre.efectivoContado)}</strong> · Diferencia:{' '}
+          <p>Base: <strong>{pesos(cierre.baseInicial ?? 0)}</strong> · Debía haber: <strong>{pesos(cierre.efectivoEsperado)}</strong> ·
+            Contado: <strong>{pesos(cierre.efectivoContado)}</strong> · Diferencia:{' '}
             <strong className={cierre.diferencia === 0 ? '' : cierre.diferencia > 0 ? 'texto-ok' : 'texto-peligro'}>
               {cierre.diferencia > 0 ? '+' : ''}{pesos(cierre.diferencia)}
             </strong></p>
           <a className="boton secundario" href={`/cierre/${cierre.fecha}/pdf`} target="_blank" rel="noopener">PDF del cierre</a>
         </div>
       ) : (
-        <form action={cerrarCaja} className="panel">
-          <h2>Cerrar la caja de hoy</h2>
-          <p className="ayuda">Cuenta los billetes y monedas del cajón y escribe el total. Se compara con lo que debería haber.</p>
-          <label htmlFor="efectivoContado">Efectivo contado</label>
-          <input id="efectivoContado" name="efectivoContado" inputMode="numeric" required placeholder="Ej.: 350000" />
-          <label htmlFor="observaciones">Observaciones (opcional)</label>
-          <textarea id="observaciones" name="observaciones" rows={2} maxLength={500} />
-          <div className="acciones-form">
-            <BotonConfirmar pregunta="Después del cierre no se pueden registrar más ventas hoy. ¿Cerrar la caja?">Cerrar caja</BotonConfirmar>
-          </div>
-        </form>
+        <FormularioCierre base={base} efectivo={resumen.porMetodo.EFECTIVO} />
       )}
 
       {vendidos.length > 0 && (

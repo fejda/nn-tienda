@@ -14,6 +14,7 @@ export function valoresFormulario(p: Producto | null): Record<string, string> {
     categoriaId: p.categoriaId ? String(p.categoriaId) : '',
     unidadMedida: p.unidadMedida as UnidadMedida,
     codigoBarras: p.codigoBarras ?? '',
+    sku: p.sku ?? '',
     vendePorUnidad: p.vendePorUnidad ? 'on' : '',
     precioUnidad: p.precioUnidad !== null ? sinCeros(centavosATexto(p.precioUnidad)) : '',
     tieneEmpaque: conEmpaque ? 'on' : '',

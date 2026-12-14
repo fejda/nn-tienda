@@ -24,8 +24,10 @@ export async function GET(_req: Request, { params }: { params: Promise<{ fecha: 
   pdf.fila(c2, ['Ventas', String(cierre.transacciones)]);
   pdf.fila(c2, ['Total vendido', pesos(cierre.totalVentas)], { negrita: true });
   pdf.fila(c2, ['Costo de lo vendido', pesos(cierre.totalCosto)]);
-  pdf.fila(c2, ['Ganancia', pesos(cierre.ganancia)]);
-  pdf.fila(c2, ['Efectivo esperado', pesos(cierre.efectivoEsperado)]);
+  pdf.fila(c2, ['Ganancia (utilidad bruta)', pesos(cierre.ganancia)]);
+  pdf.fila(c2, ['Base de caja', pesos(cierre.baseInicial)]);
+  if (cierre.ventasEfectivo !== null) pdf.fila(c2, ['Ventas en efectivo', pesos(cierre.ventasEfectivo)]);
+  pdf.fila(c2, ['Efectivo esperado (base + efectivo)', pesos(cierre.efectivoEsperado)]);
   pdf.fila(c2, ['Efectivo contado', pesos(cierre.efectivoContado)]);
   pdf.fila(c2, ['Diferencia (sobra + / falta -)', `${cierre.diferencia > 0 ? '+' : ''}${pesos(cierre.diferencia)}`], { negrita: true });
   if (cierre.observaciones) { pdf.separacion(); pdf.texto(`Observaciones: ${cierre.observaciones}`); }

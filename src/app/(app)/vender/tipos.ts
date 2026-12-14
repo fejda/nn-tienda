@@ -32,6 +32,8 @@ export type LineaCarrito = {
 
 export type MetodoPago = 'EFECTIVO' | 'TRANSFERENCIA' | 'TARJETA';
 
+export type Comprobante = 'TIRILLA' | 'ELECTRONICA';
+
 export type ResultadoVenta =
   | { ok: true; ventaId: number; total: number; vueltas: number }
   | { ok: false; error: string };

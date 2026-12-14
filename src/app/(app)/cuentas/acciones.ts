@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 import { requerirAdmin } from '@/lib/auth';
 import { transaccion } from '@/lib/db';
 import { devolverLotes } from '@/lib/lotes';
+import { anotar } from '@/lib/auditoria';
 
 /**
  * Anular una venta (por ejemplo, si se registró mal). No se borra: queda marcada como ANULADA
@@ -37,8 +38,10 @@ export async function anularVenta(form: FormData): Promise<void> {
       `UPDATE ventas SET estado = 'ANULADA', anulada_por = $2, anulada_en = now() WHERE id = $1`,
       [id, admin.id],
     );
+    await anotar(db, { usuarioId: admin.id, motivo: 'ANULACION', ventaId: id,
+      descripcion: `Anuló la venta #${id}: los productos volvieron al inventario` });
     return 'ok';
-  });
+  }, { usuarioId: admin.id, motivo: 'ANULACION' });
 
   revalidatePath('/cuentas');
   revalidatePath('/productos');

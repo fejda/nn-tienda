@@ -42,6 +42,20 @@ export default async function PaginaAjustes({ searchParams }: { searchParams: Pr
         </div>
         <div className="acciones-form"><button type="submit">Guardar</button></div>
       </form>
+
+      <section className="panel">
+        <h2 style={{ marginTop: 0 }}>Factura electrónica (DIAN): sin conectar</h2>
+        <p>Al cobrar se puede elegir «Factura electrónica». La venta se guarda con los datos del cliente y queda marcada
+          como <strong>pendiente</strong> en Cuentas, para enviarla cuando la tienda tenga el servicio activo.</p>
+        <p className="pequeno">Para que se envíe a la DIAN de verdad, la tienda necesita:</p>
+        <ul className="pequeno">
+          <li>Estar habilitada como facturador electrónico en el portal de la DIAN (con su RUT actualizado).</li>
+          <li>Un proveedor tecnológico autorizado por la DIAN (es lo más común), o hacer la habilitación propia con su propio software.</li>
+          <li>La resolución de numeración de facturación electrónica (prefijo y rango) que da la DIAN.</li>
+          <li>Un certificado de firma digital (normalmente lo da el proveedor).</li>
+        </ul>
+        <p className="ayuda">Con el proveedor elegido, sus datos de acceso se guardan como variables de entorno en Vercel, nunca aquí ni en el chat.</p>
+      </section>
     </div>
   );
 }

@@ -11,6 +11,7 @@ import {
 } from '@/lib/numeros';
 import { buscarProductos, estaAgotado } from '@/lib/productos';
 import { descontarLotes, proximoVencimiento } from '@/lib/lotes';
+import { anotar } from '@/lib/auditoria';
 import type { ProductoVenta, ResultadoVenta } from './tipos';
 
 /** Busca para la pantalla de venta. Si el texto es un código exacto, devuelve solo ese. */
@@ -62,6 +63,15 @@ const esquemaVenta = z.object({
   cliente: z.string().trim().max(120, 'El nombre del cliente es muy largo (máximo 120 caracteres).'),
   clienteDocumento: z.string().trim().max(30, 'El documento del cliente es muy largo (máximo 30 caracteres).')
     .regex(/^[0-9A-Za-z .-]*$/, 'El documento del cliente solo puede tener números, letras, puntos y guiones.').default(''),
+  // Tirilla POS (comprobante interno) o factura electrónica (pide nombre y documento del cliente)
+  comprobante: z.enum(['TIRILLA', 'ELECTRONICA']).default('TIRILLA'),
+  clienteCorreo: z.string().trim().max(120, 'El correo del cliente es muy largo (máximo 120 caracteres).')
+    .refine((c) => c === '' || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c), 'El correo del cliente no parece válido (ejemplo: nombre@correo.com).')
+    .default(''),
+}).superRefine((d, ctx) => {
+  if (d.comprobante !== 'ELECTRONICA') return;
+  if (!d.cliente) ctx.addIssue({ code: 'custom', message: 'Para factura electrónica escribe el nombre o razón social del cliente.' });
+  else if (!d.clienteDocumento) ctx.addIssue({ code: 'custom', message: 'Para factura electrónica escribe la cédula o NIT del cliente.' });
 });
 
 type FilaBloqueada = {
@@ -93,7 +103,7 @@ export async function registrarVenta(datos: unknown): Promise<ResultadoVenta> {
   const esAdmin = usuario.rol === 'ADMIN';
   const r = esquemaVenta.safeParse(datos);
   if (!r.success) return { ok: false, error: r.error.issues[0]?.message ?? 'Datos de la venta no válidos' };
-  const { lineas, metodoPago, montoPagado, cliente, clienteDocumento } = r.data;
+  const { lineas, metodoPago, montoPagado, cliente, clienteDocumento, comprobante, clienteCorreo } = r.data;
   const fecha = hoyTienda();
 
   try {
@@ -119,7 +129,8 @@ export async function registrarVenta(datos: unknown): Promise<ResultadoVenta> {
       const descuento = new Map<number, number>();
       const detalles: {
         productoId: number; nombre: string; presentacion: 'UNIDAD' | 'CAJA'; detalle: string;
-        cantidad: number; unidades: number; precio: number; costo: number; subtotal: number;
+        cantidad: number; unidades: number; precio: number; costo: number; costoUnidad: number; subtotal: number;
+        precioNormal: number;
       }[] = [];
 
       for (const l of lineas) {
@@ -130,13 +141,15 @@ export async function registrarVenta(datos: unknown): Promise<ResultadoVenta> {
         let precio: number;
         let unidades: number;
         let detalle: string;
+        let normal: number;
 
         if (l.presentacion === 'CAJA') {
           if (!p.unidades_por_caja || p.precio_caja === null) throw new ErrorVenta(`"${p.nombre}" no se vende por ${p.nombre_empaque}.`);
           if (l.cantidad % 1000 !== 0) {
             throw new ErrorVenta(`Los ${plural(p.nombre_empaque)} de "${p.nombre}" van en números enteros; escribiste ${cantidad(l.cantidad)}.`);
           }
-          precio = precioDeLinea(l.precio, aCentavos(p.precio_caja), esAdmin, p.nombre);
+          normal = aCentavos(p.precio_caja);
+          precio = precioDeLinea(l.precio, normal, esAdmin, p.nombre);
           unidades = l.cantidad * p.unidades_por_caja;
           detalle = `${p.nombre_empaque} x${p.unidades_por_caja}`;
         } else {
@@ -146,7 +159,8 @@ export async function registrarVenta(datos: unknown): Promise<ResultadoVenta> {
           if (porPieza && l.cantidad % 1000 !== 0) {
             throw new ErrorVenta(`"${p.nombre}" se vende por unidades enteras (una botella, un paquete…); escribiste ${cantidad(l.cantidad)}.`);
           }
-          precio = precioDeLinea(l.precio, aCentavos(p.precio_unidad), esAdmin, p.nombre);
+          normal = aCentavos(p.precio_unidad);
+          precio = precioDeLinea(l.precio, normal, esAdmin, p.nombre);
           unidades = l.cantidad;
           detalle = porPieza ? 'und' : p.unidad_medida.toLowerCase();
         }
@@ -155,7 +169,7 @@ export async function registrarVenta(datos: unknown): Promise<ResultadoVenta> {
         const costo = multiplicar(aCentavos(p.costo_unidad), unidades);
         descuento.set(Number(p.id), (descuento.get(Number(p.id)) ?? 0) + unidades);
         detalles.push({ productoId: Number(p.id), nombre: p.nombre, presentacion: l.presentacion, detalle,
-          cantidad: l.cantidad, unidades, precio, costo, subtotal });
+          cantidad: l.cantidad, unidades, precio, costo, costoUnidad: aCentavos(p.costo_unidad), subtotal, precioNormal: normal });
       }
 
       for (const [id, unidades] of descuento) {
@@ -181,21 +195,32 @@ export async function registrarVenta(datos: unknown): Promise<ResultadoVenta> {
       const vueltas = pagado - total;
 
       const venta = await db.query<{ id: number }>(
-        `INSERT INTO ventas (fecha, usuario_id, total, metodo_pago, monto_pagado, vueltas, cliente, cliente_documento)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+        `INSERT INTO ventas (fecha, usuario_id, total, metodo_pago, monto_pagado, vueltas, cliente, cliente_documento,
+                             tipo_comprobante, fe_estado, cliente_correo)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
         [fecha, usuario.id, centavosATexto(total), metodoPago, centavosATexto(pagado), centavosATexto(vueltas),
-          cliente || null, clienteDocumento || null],
+          cliente || null, clienteDocumento || null, comprobante, comprobante === 'ELECTRONICA' ? 'PENDIENTE' : null,
+          clienteCorreo || null],
       );
       const ventaId = Number(venta.rows[0].id);
 
       for (const d of detalles) {
         await db.query(
           `INSERT INTO detalle_venta (venta_id, producto_id, nombre_producto, presentacion, detalle_presentacion,
-                                      cantidad, unidades_descontadas, precio_aplicado, costo_total, subtotal)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+                                      cantidad, unidades_descontadas, precio_aplicado, costo_total, subtotal, costo_unitario)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
           [ventaId, d.productoId, d.nombre, d.presentacion, d.detalle, milesimasATexto(d.cantidad),
-            milesimasATexto(d.unidades), centavosATexto(d.precio), centavosATexto(d.costo), centavosATexto(d.subtotal)],
+            milesimasATexto(d.unidades), centavosATexto(d.precio), centavosATexto(d.costo), centavosATexto(d.subtotal),
+            centavosATexto(d.costoUnidad)],
         );
+        // Precio cambiado a mano por el administrador al cobrar: queda en la auditoría
+        if (d.precio !== d.precioNormal) {
+          await anotar(db, {
+            usuarioId: usuario.id, motivo: 'VENTA', productoId: d.productoId, ventaId,
+            descripcion: `Cobró a otro precio en la venta #${ventaId}`,
+            antes: { precio: centavosATexto(d.precioNormal) }, despues: { precio: centavosATexto(d.precio) },
+          });
+        }
       }
       for (const [id, unidades] of descuento) {
         await db.query('UPDATE productos SET stock = stock - $2, actualizado_en = now() WHERE id = $1',
@@ -204,7 +229,7 @@ export async function registrarVenta(datos: unknown): Promise<ResultadoVenta> {
         await descontarLotes(db, ventaId, id, unidades);
       }
       return { ventaId, total, vueltas };
-    });
+    }, { usuarioId: usuario.id, motivo: 'VENTA' });
 
     revalidatePath('/productos');
     revalidatePath('/cuentas');

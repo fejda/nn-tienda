@@ -71,7 +71,7 @@ export default async function PaginaCuentas({ searchParams }: Props) {
             <tbody>
               {ventas.map((v) => (
                 <tr key={v.id}>
-                  <td><strong>#{v.id}</strong>{v.cliente && <div className="pequeno suave">{v.cliente}</div>}</td>
+                  <td><strong>#{v.id}</strong>{v.comprobante === 'ELECTRONICA' && <> <span className="etiqueta bajo" title="Factura electrónica sin enviar a la DIAN">F. electrónica{v.feEstado === 'PENDIENTE' ? ' pendiente' : ''}</span></>}{v.cliente && <div className="pequeno suave">{v.cliente}</div>}</td>
                   <td data-titulo="Fecha">{fechaHora(v.fechaHora)}</td>
                   <td data-titulo="Cajero">{v.cajero}</td>
                   <td data-titulo="Pago">{NOMBRE_METODO[v.metodoPago]}</td>

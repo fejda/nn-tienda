@@ -247,7 +247,7 @@ CREATE TABLE IF NOT EXISTS catalogo_productos (
 CREATE INDEX IF NOT EXISTS idx_catalogo_busqueda
     ON catalogo_productos USING gin (to_tsvector('simple', busqueda));
 
--- Cuándo se cargó cada fuente del catálogo (se vuelve a cargar cada 30 días, al publicar)
+-- Cuándo se cargó cada fuente del catálogo (ya no se carga al publicar: se carga a mano con npm run catalogo:cargar)
 CREATE TABLE IF NOT EXISTS catalogo_cargas (
     fuente       VARCHAR(30) PRIMARY KEY,
     cargado_en   TIMESTAMPTZ NOT NULL,

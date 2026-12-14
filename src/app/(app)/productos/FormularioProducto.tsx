@@ -34,6 +34,7 @@ export function FormularioProducto({ inicial, categorias }: Props) {
     if (!estado.errores) return;
     const primero = formulario.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
     if (primero) {
+      primero.closest('details')?.setAttribute('open', '');
       primero.scrollIntoView({ block: 'center', behavior: 'smooth' });
       primero.focus({ preventScroll: true });
     }
@@ -155,8 +156,13 @@ export function FormularioProducto({ inicial, categorias }: Props) {
     if (esNuevo && campo === 'codigoBarras' && nombre && !nombre.value.trim()) setCodigoEscaneado(valor);
   }
 
+  /** Una sección plegada se abre sola si alguno de sus campos tiene error. */
+  const conError = (...campos: string[]) => campos.some((c) => !!err(c));
+  const nombreUnidad = porPieza ? 'unidad' : esLitros ? 'litro' : unidad === 'KG' ? 'kilo' : 'libra';
+  const Empaque = empaque ? `${empaque[0].toUpperCase()}${empaque.slice(1)}` : 'Empaque';
+
   return (
-    <form ref={formulario} action={accion} key={`${estado.intento ?? 0}-${llenado ? relleno!.version : 0}`} className="panel" noValidate>
+    <form ref={formulario} action={accion} key={`${estado.intento ?? 0}-${llenado ? relleno!.version : 0}`} className="panel formulario-producto" noValidate>
       {estado.general && <p className="mensaje error" role="alert">{estado.general}</p>}
       <input type="hidden" name="id" value={v('id')} />
       <input type="hidden" name="imagenCatalogo" value={v('imagenCatalogo')} />
@@ -168,45 +174,14 @@ export function FormularioProducto({ inicial, categorias }: Props) {
         </p>
       )}
 
-      <fieldset>
-        <legend>Datos del producto</legend>
+      {/* ---------- Lo básico: siempre a la vista ---------- */}
+      <div className="producto-basico">
         <label htmlFor="nombre">Nombre</label>
         <input id="nombre" name="nombre" defaultValue={v('nombre')} maxLength={150} required {...marca('nombre')}
-               placeholder="Ej.: Acetaminofén 500 mg, Aceite Premier 1 L, Arroz Diana" />
+               placeholder="Ej.: Acetaminofén 500 mg, Aceite Premier 1 L" />
         {err('nombre') && <p className="error-campo">{err('nombre')}</p>}
 
-        <div className="rejilla-2">
-          <div>
-            <label htmlFor="categoriaId">Categoría</label>
-            <select id="categoriaId" name="categoriaId" value={categoria} onChange={(e) => elegirCategoria(e.target.value)}>
-              <option value="">Sin categoría</option>
-              {categorias.map((c) => <option key={c.id} value={String(c.id)}>{c.nombre}</option>)}
-              <option value="nueva">+ Nueva categoría…</option>
-            </select>
-            {categoria === 'nueva' && (
-              <input name="categoriaNueva" defaultValue={v('categoriaNueva')} maxLength={60} {...marca('categoriaNueva')}
-                     aria-label="Nombre de la nueva categoría"
-                     placeholder="Ej.: Aseo, Comida, Droguería" style={{ marginTop: '.5rem' }} />
-            )}
-            {err('categoriaNueva') && <p className="error-campo">{err('categoriaNueva')}</p>}
-          </div>
-          <div>
-            <label htmlFor="unidadMedida">Se mide en</label>
-            <select id="unidadMedida" name="unidadMedida" value={unidad} onChange={(e) => setUnidad(e.target.value)}
-                    {...marca('unidadMedida')}>
-              <option value="UND">Unidades (piezas, botellas, frascos…)</option>
-              <option value="KG">Kilos (a granel)</option>
-              <option value="LB">Libras (a granel)</option>
-              {inicial.unidadMedida === 'L' && <option value="L">Litros a granel (ya no se usa)</option>}
-            </select>
-            {esLitros
-              ? <p className="ayuda">Los líquidos ahora se venden por botella: cámbialo a «Unidades» y pon el tamaño en el nombre.</p>
-              : <p className="ayuda">Líquidos (aceite, gaseosa, jabón líquido): elige Unidades. Cada botella es una unidad.</p>}
-            {err('unidadMedida') && <p className="error-campo">{err('unidadMedida')}</p>}
-          </div>
-        </div>
-
-        <label htmlFor="codigoBarras">Código de barras {porPieza ? 'de la unidad' : ''} (opcional)</label>
+        <label htmlFor="codigoBarras">Código de barras {conEmpaque ? 'de la unidad ' : ''}(opcional)</label>
         <div className="fila">
           <input id="codigoBarras" name="codigoBarras" defaultValue={v('codigoBarras')} maxLength={64} {...marca('codigoBarras')}
                  autoComplete="off" placeholder="Escanéalo o escríbelo" style={{ flex: 1 }} />
@@ -217,72 +192,67 @@ export function FormularioProducto({ inicial, categorias }: Props) {
           <EscanerCodigo alLeer={(c) => ponerCodigo('codigoBarras', c)} alCerrar={() => setEscaneando(null)} />
         )}
 
-        <label htmlFor="sku">Código interno (opcional)</label>
-        <input id="sku" name="sku" defaultValue={v('sku')} maxLength={40} {...marca('sku')} autoComplete="off"
-               placeholder="Tu propio código, por ejemplo MED-0012" />
-        {err('sku') && <p className="error-campo">{err('sku')}</p>}
-
-        <label htmlFor="descripcion">Para qué sirve / notas (opcional)</label>
-        <textarea id="descripcion" name="descripcion" defaultValue={v('descripcion')} rows={2} maxLength={2000} {...marca('descripcion')} />
-        {err('descripcion') && <p className="error-campo">{err('descripcion')}</p>}
+        <div className="rejilla-2">
+          {vendeSuelto && (
+            <div>
+              <label htmlFor="precioUnidad">Precio de venta{conEmpaque || !porPieza ? ` por ${nombreUnidad}` : ''}</label>
+              <input id="precioUnidad" name="precioUnidad" inputMode="decimal" defaultValue={v('precioUnidad')} placeholder="Ej.: 1800"
+                     onChange={() => ajustarMargen('unidad')} {...marca('precioUnidad')} />
+              {err('precioUnidad') && <p className="error-campo">{err('precioUnidad')}</p>}
+              {conEmpaque && (
+                <button type="button" className="enlace" style={{ marginTop: '.35rem' }} onClick={unidadDesdeEmpaque}>
+                  Calcular desde el precio del {empaque || 'empaque'}
+                </button>
+              )}
+            </div>
+          )}
+          {conEmpaque && (
+            <div>
+              <label htmlFor="precioCaja">Precio del {empaque || 'empaque'} completo</label>
+              <input id="precioCaja" name="precioCaja" inputMode="decimal" defaultValue={v('precioCaja')} placeholder="Ej.: 16000"
+                     onChange={() => ajustarMargen('empaque')} {...marca('precioCaja')} />
+              {err('precioCaja') && <p className="error-campo">{err('precioCaja')}</p>}
+            </div>
+          )}
+          {conEmpaque ? (
+            <>
+              <div>
+                <label htmlFor="stockCajas">{Empaque}s cerrados</label>
+                <input id="stockCajas" name="stockCajas" inputMode="numeric" defaultValue={v('stockCajas')} placeholder="0" {...marca('stockCajas')} />
+                {err('stockCajas') && <p className="error-campo">{err('stockCajas')}</p>}
+              </div>
+              <div>
+                <label htmlFor="stockSueltas">Unidades sueltas</label>
+                <input id="stockSueltas" name="stockSueltas" inputMode="numeric" defaultValue={v('stockSueltas')} placeholder="0" {...marca('stockSueltas')} />
+                {err('stockSueltas') && <p className="error-campo">{err('stockSueltas')}</p>}
+              </div>
+            </>
+          ) : (
+            <div>
+              <label htmlFor="stock">Cantidad que tienes{porPieza ? '' : ` (${unidad.toLowerCase()})`}</label>
+              <input id="stock" name="stock" inputMode={porPieza ? 'numeric' : 'decimal'} defaultValue={v('stock')} placeholder="0"
+                     {...marca('stock')} />
+              {err('stock') && <p className="error-campo">{err('stock')}</p>}
+            </div>
+          )}
+        </div>
 
         <SelectorImagen actual={v('imagenUrl') || v('imagenCatalogo') || null} error={err('imagen')} perdida={v('imagenPerdida') === '1'} />
         {v('imagenCatalogo') && !v('imagenUrl') && <p className="ayuda">Se guardará la foto del catálogo, salvo que elijas otra.</p>}
-      </fieldset>
+      </div>
 
-      <fieldset>
-        <legend>Datos de droguería (opcional)</legend>
-        {!verDrogueria ? (
-          <button type="button" className="secundario chico" onClick={() => setVerDrogueria(true)}>
-            Agregar laboratorio, registro INVIMA, principio activo…
-          </button>
-        ) : (
-          <>
-            <div className="rejilla-2">
-              <div>
-                <label htmlFor="laboratorio">Laboratorio o marca</label>
-                <input id="laboratorio" name="laboratorio" defaultValue={v('laboratorio')} maxLength={150} {...marca('laboratorio')} />
-                {err('laboratorio') && <p className="error-campo">{err('laboratorio')}</p>}
-              </div>
-              <div>
-                <label htmlFor="registroSanitario">Registro sanitario (INVIMA)</label>
-                <input id="registroSanitario" name="registroSanitario" defaultValue={v('registroSanitario')} maxLength={60}
-                       placeholder="Ej.: INVIMA 2023M-015015-R3" {...marca('registroSanitario')} />
-                {err('registroSanitario') && <p className="error-campo">{err('registroSanitario')}</p>}
-              </div>
-              <div>
-                <label htmlFor="principioActivo">Principio activo y concentración</label>
-                <input id="principioActivo" name="principioActivo" defaultValue={v('principioActivo')} maxLength={300}
-                       placeholder="Ej.: Acetaminofén 500 mg" {...marca('principioActivo')} />
-                {err('principioActivo') && <p className="error-campo">{err('principioActivo')}</p>}
-              </div>
-              <div>
-                <label htmlFor="formaFarmaceutica">Forma farmacéutica</label>
-                <input id="formaFarmaceutica" name="formaFarmaceutica" defaultValue={v('formaFarmaceutica')} maxLength={100}
-                       placeholder="Ej.: Tableta, jarabe, crema" {...marca('formaFarmaceutica')} />
-                {err('formaFarmaceutica') && <p className="error-campo">{err('formaFarmaceutica')}</p>}
-              </div>
-              <div>
-                <label htmlFor="cum">CUM (código único de medicamento)</label>
-                <input id="cum" name="cum" defaultValue={v('cum')} maxLength={30} {...marca('cum')} />
-                {err('cum') && <p className="error-campo">{err('cum')}</p>}
-              </div>
-            </div>
-            <label className="check">
-              <input type="checkbox" name="requiereFormula" defaultChecked={marcado('requiereFormula')} />
-              Se vende solo con fórmula médica (aparece un aviso al venderlo)
-            </label>
-          </>
-        )}
-      </fieldset>
+      {/* ---------- Lo demás: plegado, se abre si se necesita ---------- */}
+      <p className="ayuda plegables-ayuda">Opcional. Ábrelo solo si lo necesitas.</p>
 
-      <fieldset>
-        <legend>¿Cómo se vende?</legend>
-
+      <details className="plegable" open={tieneEmpaque || !vendeSuelto || conError('vendePorUnidad', 'nombreEmpaque', 'unidadesPorCaja', 'codigoBarrasCaja')}>
+        <summary>
+          <span>Caja, sobre o paquete</span>
+          <small>{conEmpaque ? `Se vende por ${empaque || 'empaque'}${vendeSuelto ? ' y suelto' : ''}` : 'Solo por unidad'}</small>
+        </summary>
         <label className="check">
           <input type="checkbox" name="vendePorUnidad" checked={vendeSuelto} {...marca('vendePorUnidad')}
                  onChange={(e) => setVendeSuelto(e.target.checked)} />
-          {porPieza ? 'Se vende por unidad (una pasta, una botella, un jabón…)' : `Se vende por ${esLitros ? 'litro' : unidad.toLowerCase()}`}
+          {porPieza ? 'Se vende por unidad (una pasta, una botella, un jabón…)' : `Se vende por ${nombreUnidad}`}
         </label>
         {err('vendePorUnidad') && <p className="error-campo">{err('vendePorUnidad')}</p>}
 
@@ -303,6 +273,7 @@ export function FormularioProducto({ inicial, categorias }: Props) {
                 <option value="caja" /><option value="sobre" /><option value="paquete" />
                 <option value="blíster" /><option value="bolsa" /><option value="paca" />
               </datalist>
+              {err('nombreEmpaque') && <p className="error-campo">{err('nombreEmpaque')}</p>}
             </div>
             <div>
               <label htmlFor="unidadesPorCaja">Unidades por {empaque || 'empaque'}</label>
@@ -324,10 +295,13 @@ export function FormularioProducto({ inicial, categorias }: Props) {
             )}
           </div>
         )}
-      </fieldset>
+      </details>
 
-      <fieldset>
-        <legend>Costo, ganancia y precio de venta</legend>
+      <details className="plegable" open={(!esNuevo && !!v('costo')) || conError('costo', 'margen')}>
+        <summary>
+          <span>Costo y % de ganancia</span>
+          <small>El precio se calcula solo</small>
+        </summary>
         <div className="rejilla-3">
           <div>
             <label htmlFor="costo">Lo que te cuesta</label>
@@ -338,8 +312,8 @@ export function FormularioProducto({ inicial, categorias }: Props) {
           <div>
             <label htmlFor="costoEs">Ese costo es por</label>
             <select id="costoEs" name="costoEs" defaultValue={conEmpaque ? v('costoEs') || 'unidad' : 'unidad'} onChange={recalcularPrecios}>
-              <option value="unidad">{porPieza ? 'Unidad' : esLitros ? 'Litro' : unidad === 'KG' ? 'Kilo' : 'Libra'}</option>
-              {conEmpaque && <option value="empaque">{empaque || 'Empaque'} completo</option>}
+              <option value="unidad">{nombreUnidad[0].toUpperCase() + nombreUnidad.slice(1)}</option>
+              {conEmpaque && <option value="empaque">{Empaque} completo</option>}
             </select>
           </div>
           <div>
@@ -350,68 +324,101 @@ export function FormularioProducto({ inicial, categorias }: Props) {
           </div>
         </div>
         <p className="ayuda">
-          Escribe el costo y el % de ganancia y el precio de venta se calcula solo (redondeado a $50). Si cambias el precio a mano,
-          el % se ajusta. El % queda guardado y se usa para el precio cuando llegue una factura con otro costo.
+          Con el costo y el % se llena el precio de venta (redondeado a $50). Si cambias el precio a mano, el % se ajusta.
         </p>
+      </details>
 
+      <details className="plegable" open={conError('categoriaNueva', 'sku', 'unidadMedida', 'umbral', 'descripcion') || esLitros}>
+        <summary>
+          <span>Categoría, código interno y aviso</span>
+          <small>{categorias.find((c) => String(c.id) === categoria)?.nombre ?? (categoria === 'nueva' ? 'Categoría nueva' : 'Sin categoría')}</small>
+        </summary>
         <div className="rejilla-2">
-          {vendeSuelto && (
-            <div>
-              <label htmlFor="precioUnidad">Precio de venta por {porPieza ? 'unidad' : esLitros ? 'litro' : unidad.toLowerCase()}</label>
-              <input id="precioUnidad" name="precioUnidad" inputMode="decimal" defaultValue={v('precioUnidad')} placeholder="Ej.: 1800"
-                     onChange={() => ajustarMargen('unidad')} {...marca('precioUnidad')} />
-              {err('precioUnidad') && <p className="error-campo">{err('precioUnidad')}</p>}
-              {conEmpaque && (
-                <button type="button" className="secundario chico" style={{ marginTop: '.4rem' }} onClick={unidadDesdeEmpaque}>
-                  Calcular desde el precio del {empaque || 'empaque'}
-                </button>
-              )}
-            </div>
-          )}
-          {conEmpaque && (
-            <div>
-              <label htmlFor="precioCaja">Precio de venta del {empaque || 'empaque'} completo</label>
-              <input id="precioCaja" name="precioCaja" inputMode="decimal" defaultValue={v('precioCaja')} placeholder="Ej.: 16000"
-                     onChange={() => ajustarMargen('empaque')} {...marca('precioCaja')} />
-              {err('precioCaja') && <p className="error-campo">{err('precioCaja')}</p>}
-            </div>
-          )}
-        </div>
-      </fieldset>
-
-      <fieldset>
-        <legend>Inventario</legend>
-        {conEmpaque ? (
-          <div className="rejilla-2">
-            <div>
-              <label htmlFor="stockCajas">{empaque ? `${empaque[0].toUpperCase()}${empaque.slice(1)}s` : 'Empaques'} cerrados en bodega</label>
-              <input id="stockCajas" name="stockCajas" inputMode="numeric" defaultValue={v('stockCajas')} placeholder="0" {...marca('stockCajas')} />
-              {err('stockCajas') && <p className="error-campo">{err('stockCajas')}</p>}
-            </div>
-            <div>
-              <label htmlFor="stockSueltas">Unidades sueltas</label>
-              <input id="stockSueltas" name="stockSueltas" inputMode="numeric" defaultValue={v('stockSueltas')} placeholder="0" {...marca('stockSueltas')} />
-              {err('stockSueltas') && <p className="error-campo">{err('stockSueltas')}</p>}
-            </div>
+          <div>
+            <label htmlFor="categoriaId">Categoría</label>
+            <select id="categoriaId" name="categoriaId" value={categoria} onChange={(e) => elegirCategoria(e.target.value)}>
+              <option value="">Sin categoría</option>
+              {categorias.map((c) => <option key={c.id} value={String(c.id)}>{c.nombre}</option>)}
+              <option value="nueva">+ Nueva categoría…</option>
+            </select>
+            {categoria === 'nueva' && (
+              <input name="categoriaNueva" defaultValue={v('categoriaNueva')} maxLength={60} {...marca('categoriaNueva')}
+                     aria-label="Nombre de la nueva categoría"
+                     placeholder="Ej.: Aseo, Comida, Droguería" style={{ marginTop: '.5rem' }} />
+            )}
+            {err('categoriaNueva') && <p className="error-campo">{err('categoriaNueva')}</p>}
           </div>
-        ) : (
-          <>
-            <label htmlFor="stock">Cantidad disponible {porPieza ? '(unidades)' : `(${unidad.toLowerCase()})`}</label>
-            <input id="stock" name="stock" inputMode={porPieza ? 'numeric' : 'decimal'} defaultValue={v('stock')} placeholder="0"
-                   {...marca('stock')} />
-            {err('stock') && <p className="error-campo">{err('stock')}</p>}
-          </>
-        )}
+          <div>
+            <label htmlFor="sku">Código interno</label>
+            <input id="sku" name="sku" defaultValue={v('sku')} maxLength={40} {...marca('sku')} autoComplete="off"
+                   placeholder="Ej.: MED-0012" />
+            {err('sku') && <p className="error-campo">{err('sku')}</p>}
+          </div>
+          <div>
+            <label htmlFor="unidadMedida">Se vende por</label>
+            <select id="unidadMedida" name="unidadMedida" value={unidad} onChange={(e) => setUnidad(e.target.value)}
+                    {...marca('unidadMedida')}>
+              <option value="UND">Unidades (piezas, botellas, frascos…)</option>
+              <option value="KG">Kilos (a granel)</option>
+              <option value="LB">Libras (a granel)</option>
+              {inicial.unidadMedida === 'L' && <option value="L">Litros a granel (ya no se usa)</option>}
+            </select>
+            {esLitros && <p className="ayuda">Los líquidos ahora se venden por botella: cámbialo a «Unidades».</p>}
+            {err('unidadMedida') && <p className="error-campo">{err('unidadMedida')}</p>}
+          </div>
+          <div>
+            <label htmlFor="umbral">Avisarme cuando queden</label>
+            <input id="umbral" name="umbral" inputMode={porPieza ? 'numeric' : 'decimal'} defaultValue={v('umbral')} placeholder="5"
+                   {...marca('umbral')} />
+            {err('umbral') && <p className="error-campo">{err('umbral')}</p>}
+          </div>
+        </div>
+        <p className="ayuda">El aviso no puede ser mayor que lo que hay. Si lo dejas vacío, se usa 5.</p>
+        <label htmlFor="descripcion">Para qué sirve / notas</label>
+        <textarea id="descripcion" name="descripcion" defaultValue={v('descripcion')} rows={2} maxLength={2000} {...marca('descripcion')} />
+        {err('descripcion') && <p className="error-campo">{err('descripcion')}</p>}
+      </details>
 
-        <label htmlFor="umbral">Avisarme cuando queden (en {porPieza ? 'unidades' : unidad.toLowerCase()})</label>
-        <input id="umbral" name="umbral" inputMode={porPieza ? 'numeric' : 'decimal'} defaultValue={v('umbral')} placeholder="5"
-               {...marca('umbral')} />
-        <p className="ayuda">
-          No puede ser mayor que lo que hay ahora{conEmpaque ? ' (cuenta las unidades, sumando las de los empaques)' : ''}.
-          Si lo dejas vacío, se usa 5, o lo que haya si hay menos.
-        </p>
-        {err('umbral') && <p className="error-campo">{err('umbral')}</p>}
-      </fieldset>
+      <details className="plegable" open={verDrogueria || conError('laboratorio', 'registroSanitario', 'principioActivo', 'formaFarmaceutica', 'cum')}>
+        <summary>
+          <span>Datos de droguería</span>
+          <small>Laboratorio, INVIMA, fórmula médica</small>
+        </summary>
+        <div className="rejilla-2">
+          <div>
+            <label htmlFor="laboratorio">Laboratorio o marca</label>
+            <input id="laboratorio" name="laboratorio" defaultValue={v('laboratorio')} maxLength={150} {...marca('laboratorio')} />
+            {err('laboratorio') && <p className="error-campo">{err('laboratorio')}</p>}
+          </div>
+          <div>
+            <label htmlFor="registroSanitario">Registro sanitario (INVIMA)</label>
+            <input id="registroSanitario" name="registroSanitario" defaultValue={v('registroSanitario')} maxLength={60}
+                   placeholder="Ej.: INVIMA 2023M-015015-R3" {...marca('registroSanitario')} />
+            {err('registroSanitario') && <p className="error-campo">{err('registroSanitario')}</p>}
+          </div>
+          <div>
+            <label htmlFor="principioActivo">Principio activo y concentración</label>
+            <input id="principioActivo" name="principioActivo" defaultValue={v('principioActivo')} maxLength={300}
+                   placeholder="Ej.: Acetaminofén 500 mg" {...marca('principioActivo')} />
+            {err('principioActivo') && <p className="error-campo">{err('principioActivo')}</p>}
+          </div>
+          <div>
+            <label htmlFor="formaFarmaceutica">Forma farmacéutica</label>
+            <input id="formaFarmaceutica" name="formaFarmaceutica" defaultValue={v('formaFarmaceutica')} maxLength={100}
+                   placeholder="Ej.: Tableta, jarabe, crema" {...marca('formaFarmaceutica')} />
+            {err('formaFarmaceutica') && <p className="error-campo">{err('formaFarmaceutica')}</p>}
+          </div>
+          <div>
+            <label htmlFor="cum">CUM (código único de medicamento)</label>
+            <input id="cum" name="cum" defaultValue={v('cum')} maxLength={30} {...marca('cum')} />
+            {err('cum') && <p className="error-campo">{err('cum')}</p>}
+          </div>
+        </div>
+        <label className="check">
+          <input type="checkbox" name="requiereFormula" defaultChecked={marcado('requiereFormula')} />
+          Se vende solo con fórmula médica (aparece un aviso al venderlo)
+        </label>
+      </details>
 
       <div className="acciones-form">
         <button type="submit" disabled={guardando}>{guardando ? 'Guardando…' : 'Guardar producto'}</button>

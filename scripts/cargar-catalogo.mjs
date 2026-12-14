@@ -3,8 +3,9 @@
 // Toma los productos vendidos en Colombia o con código colombiano (empieza por 770), con su nombre,
 // marca, presentación y el enlace a su foto. No toca el inventario.
 //
-// Corre solo al publicar en Vercel (ver vercel.json), y solo si la última carga de esa fuente tiene
-// más de 30 días. Para forzarla: CATALOGO_FORZAR=1. Para saltarla: CATALOGO_SALTAR=1.
+// Ya NO corre al publicar (el dueño vació la base el 14 de diciembre de 2026). Para volver a cargarlo:
+// npm run catalogo:cargar (con DATABASE_URL de Neon en .env.local), o volver a ponerlo en vercel.json.
+// Solo carga una fuente si su última carga tiene más de 30 días. Para forzarla: CATALOGO_FORZAR=1. Para saltarla: CATALOGO_SALTAR=1.
 // Nunca hace fallar la publicación: si algo sale mal, lo dice y sigue.
 // Datos: Open Food Facts y proyectos hermanos, licencia ODbL (https://opendatacommons.org/licenses/odbl/1-0/).
 import pg from 'pg';

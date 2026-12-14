@@ -358,12 +358,15 @@ input, select, textarea { border-color: #cdd5d1; }
 
 /* Menú del celular: «Vender» en el centro, resaltado */
 .menu { box-shadow: 0 -2px 12px rgba(16, 24, 40, .06); }
-.menu a { order: 5; }
-.menu a.m-inicio { order: 1; }
-.menu a.m-productos { order: 2; }
-.menu a.m-vender { order: 3; }
-.menu a.m-cuentas { order: 4; }
 @media (max-width: 899px) {
+  /* Abajo los grupos no se notan: los botones quedan en una sola fila */
+  .menu-grupo { display: contents; }
+  .menu-titulo { display: none; }
+  .menu a { order: 5; }
+  .menu a.m-inicio { order: 1; }
+  .menu a.m-productos { order: 2; }
+  .menu a.m-vender { order: 3; }
+  .menu a.m-cuentas { order: 4; }
   .menu a.m-vender { position: relative; color: #fff; font-weight: 700; }
   .menu a.m-vender svg {
     width: 52px; height: 52px; padding: 13px; margin-top: -26px; border-radius: 50%;
@@ -381,6 +384,12 @@ input, select, textarea { border-color: #cdd5d1; }
   .menu a.m-vender { background: rgba(255, 255, 255, .1); color: #fff; font-weight: 700; margin-bottom: .4rem; }
   .menu a.m-vender[aria-current="page"] { background: var(--acento); }
   .menu .separador { display: block; height: 1px; background: rgba(255, 255, 255, .1); margin: .5rem .25rem; }
+  .menu { overflow-y: auto; gap: 0; }
+  .menu-grupo { display: flex; flex-direction: column; gap: .15rem; }
+  .menu-grupo + .menu-grupo { margin-top: .9rem; padding-top: .9rem; border-top: 1px solid rgba(255, 255, 255, .08); }
+  .menu-titulo { display: block; font-size: .7rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+    color: rgba(255, 255, 255, .45); padding: 0 .75rem .35rem; }
+  .menu a { padding: .5rem .75rem; }
 }
 
 /* ---------- Caja (Vender), diseño nuevo ---------- */
@@ -514,3 +523,23 @@ input, select, textarea { border-color: #cdd5d1; }
 .diferencia.falta { background: var(--peligro-claro); color: var(--peligro); }
 .categoria-fila { padding: .5rem 0; border-bottom: 1px solid var(--borde); }
 .categoria-fila input { width: auto; }
+
+/* Secciones de la página «Más» */
+.titulo-seccion { font-size: .8rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--suave);
+  margin: 1.25rem 0 .5rem; }
+
+/* Formulario de producto: lo básico arriba, lo demás plegado */
+.producto-basico > label:first-child { margin-top: 0; }
+.producto-basico .rejilla-2 { margin-top: .25rem; }
+.producto-basico .selector-imagen { margin-top: 1rem; }
+.plegables-ayuda { margin: 1.5rem 0 .5rem; }
+.plegable { border: 1px solid var(--borde); border-radius: 12px; background: var(--panel); margin-bottom: .6rem; }
+.plegable > summary { display: flex; align-items: center; gap: .75rem; width: 100%; box-sizing: border-box;
+  padding: .85rem 1rem; font-weight: 650; }
+.plegable > summary small { margin-left: auto; color: var(--suave); font-weight: 500; font-size: .82rem; text-align: right; }
+.plegable > summary::after { content: '›'; font-size: 1.3rem; line-height: 1; color: var(--suave); transition: transform .15s; }
+.plegable[open] > summary::after { transform: rotate(90deg); }
+.plegable[open] > summary { border-bottom: 1px solid var(--borde); }
+.plegable > :not(summary) { margin-left: 1rem; margin-right: 1rem; }
+.plegable > :last-child { margin-bottom: 1rem; }
+.plegable > summary:hover { background: var(--fondo); border-radius: 12px; }

@@ -55,7 +55,7 @@ export function BuscadorCatalogo({ alElegir, codigoInicial }: Props) {
              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); ultimo.current = ''; buscar(texto); } }}
              placeholder="Ej.: acetaminofén 500, loratadina, Tecnoquímicas, o un código de barras" autoComplete="off" />
       <p className="ayuda">
-        Medicamentos: registro vigente del INVIMA. Aseo, comida y cosméticos: por código de barras (Open Food Facts y similares).
+        Medicamentos: registro vigente del INVIMA. Aseo, comida y cosméticos: por nombre o código de barras, con datos abiertos de Open Food Facts, Open Beauty Facts y Open Products Facts (licencia ODbL).
       </p>
       {buscando && <p className="ayuda" role="status">Buscando…</p>}
       {error && <p className="mensaje aviso" role="status">{error}</p>}

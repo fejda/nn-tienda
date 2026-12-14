@@ -230,3 +230,27 @@ CREATE TABLE IF NOT EXISTS venta_lotes (
     cantidad   NUMERIC(12,3) NOT NULL CHECK (cantidad > 0),
     PRIMARY KEY (venta_id, lote_id)
 );
+
+-- Catálogo precargado de productos con código de barras (no es inventario: sin precio ni unidades).
+-- Lo llena scripts/cargar-catalogo.mjs con datos abiertos de Open Food Facts, Open Beauty Facts y
+-- Open Products Facts (licencia ODbL; fotos CC BY-SA). La foto se guarda como enlace, no como archivo.
+CREATE TABLE IF NOT EXISTS catalogo_productos (
+    codigo        VARCHAR(14)  PRIMARY KEY,
+    nombre        VARCHAR(160) NOT NULL,
+    marca         VARCHAR(80),
+    presentacion  VARCHAR(40),
+    imagen_url    VARCHAR(300),
+    fuente        VARCHAR(30)  NOT NULL,
+    busqueda      VARCHAR(260) NOT NULL,   -- nombre y marca en minúsculas y sin tildes, para buscar
+    actualizado   TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_catalogo_busqueda
+    ON catalogo_productos USING gin (to_tsvector('simple', busqueda));
+
+-- Cuándo se cargó cada fuente del catálogo (se vuelve a cargar cada 30 días, al publicar)
+CREATE TABLE IF NOT EXISTS catalogo_cargas (
+    fuente       VARCHAR(30) PRIMARY KEY,
+    cargado_en   TIMESTAMPTZ NOT NULL,
+    productos    INTEGER     NOT NULL,
+    con_foto     INTEGER     NOT NULL
+);

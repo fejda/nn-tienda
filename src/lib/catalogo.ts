@@ -57,6 +57,15 @@ function limpiarPalabras(texto: string): string[] {
     .slice(0, 4);
 }
 
+/** "Leche entera" + "Alpina" + "1 L" -> "Leche entera Alpina 1 L" (sin repetir lo que ya dice el nombre). */
+export function armarNombre(base: string, marca: string | null, tam: string | null): string {
+  const b = bonito(base);
+  const m = bonito(marca ?? '');
+  const t = bonito(tam ?? '');
+  return [b, m && !b.toLowerCase().includes(m.toLowerCase()) ? m : '', t && !b.toLowerCase().includes(t.toLowerCase()) ? t : '']
+    .filter(Boolean).join(' ').slice(0, 150);
+}
+
 const bonito = (t: string | undefined) => (t ?? '').replace(/\s+/g, ' ').replace(/[.\s]+$/, '').trim();
 
 /** Primera palabra de la presentación: "CAJA PLEGADIZA POR 20 TABLETAS" -> "caja" */
@@ -169,8 +178,7 @@ export async function buscarPorCodigo(codigo: string): Promise<SugerenciaCatalog
     if (!base) return;
     const marca = bonito((p.brands ?? '').split(',')[0]);
     const tam = bonito(p.quantity);
-    const nombre = [base, marca && !base.toLowerCase().includes(marca.toLowerCase()) ? marca : '', tam && !base.includes(tam) ? tam : '']
-      .filter(Boolean).join(' ').slice(0, 150);
+    const nombre = armarNombre(base, marca, tam);
     const imagen = p.image_front_small_url || p.image_small_url || null;
     let imagenUrl: string | null = null;
     try {

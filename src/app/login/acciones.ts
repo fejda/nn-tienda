@@ -22,7 +22,7 @@ export type EstadoLogin = { error?: string };
 
 export async function iniciarSesion(_previo: EstadoLogin, form: FormData): Promise<EstadoLogin> {
   const datos = esquema.safeParse({ username: form.get('username'), password: form.get('password') });
-  const mensajeGenerico = 'Usuario o clave incorrectos, o la cuenta está bloqueada por unos minutos.';
+  const mensajeGenerico = 'Usuario o clave incorrectos. Después de 5 intentos fallidos la cuenta se bloquea 15 minutos.';
   if (!datos.success) return { error: mensajeGenerico };
 
   const u = await unaFila<{

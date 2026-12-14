@@ -543,3 +543,7 @@ input, select, textarea { border-color: #cdd5d1; }
 .plegable > :not(summary) { margin-left: 1rem; margin-right: 1rem; }
 .plegable > :last-child { margin-bottom: 1rem; }
 .plegable > summary:hover { background: var(--fondo); border-radius: 12px; }
+
+/* Login: casilla para mostrar la clave */
+.ver-clave { display: flex; align-items: center; gap: .45rem; font-weight: 400; color: var(--suave); margin-top: .4rem; cursor: pointer; }
+.ver-clave input { width: auto; margin: 0; }

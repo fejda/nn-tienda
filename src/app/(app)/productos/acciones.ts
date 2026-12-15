@@ -438,6 +438,63 @@ export async function entradaMercancia(form: FormData): Promise<void> {
   redirect(`/productos/${id}?entrada=ok`);
 }
 
+export type ErrorLote = 'lote-fecha' | 'lote-codigo' | 'lote-vacio' | 'lote-nada';
+
+const fechaMala = (v: string) => !esFechaValida(v) || v < '2000-01-01' || v > '2100-12-31';
+
+/** Cambiar la fecha de vencimiento (o el número) de un lote que ya existe. */
+export async function editarLote(form: FormData): Promise<void> {
+  const admin = await requerirAdmin();
+  const id = Number(form.get('id'));
+  const loteId = Number(form.get('lote_id'));
+  if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(loteId) || loteId <= 0) redirect('/productos');
+  const fallar = (motivo: ErrorLote): never => redirect(`/productos/${id}?errorLote=${motivo}#lotes`);
+  const codigo = String(form.get('codigo') ?? '').trim();
+  const vence = String(form.get('vencimiento') ?? '').trim();
+  if (codigo.length > 60) fallar('lote-codigo');
+  if (vence && fechaMala(vence)) fallar('lote-fecha');
+  if (!codigo && !vence) fallar('lote-vacio');
+  let cambio = 0;
+  await transaccion(async (db) => {
+    const r = await db.query(
+      'UPDATE lotes SET codigo = $3, vencimiento = $4 WHERE id = $1 AND producto_id = $2',
+      [loteId, id, codigo || null, vence || null]);
+    cambio = r.rowCount ?? 0;
+  }, { usuarioId: admin.id, motivo: 'EDICION' });
+  revalidatePath(`/productos/${id}`);
+  revalidatePath('/vencimientos');
+  redirect(`/productos/${id}?lote=${cambio ? 'ok' : 'nada'}#lotes`);
+}
+
+/** Poner fecha de vencimiento a las existencias que no tienen ninguna (se guardan como un lote). */
+export async function fechaSinLote(form: FormData): Promise<void> {
+  const admin = await requerirAdmin();
+  const id = Number(form.get('id'));
+  if (!Number.isInteger(id) || id <= 0) redirect('/productos');
+  const fallar = (motivo: ErrorLote): never => redirect(`/productos/${id}?errorLote=${motivo}#lotes`);
+  const codigo = String(form.get('codigo') ?? '').trim();
+  const vence = String(form.get('vencimiento') ?? '').trim();
+  if (codigo.length > 60) fallar('lote-codigo');
+  if (!vence || fechaMala(vence)) fallar('lote-fecha');
+  let hecho = false;
+  await transaccion(async (db) => {
+    const r = await db.query<{ libre: string }>(
+      `SELECT p.stock - COALESCE((SELECT sum(cantidad) FROM lotes WHERE producto_id = p.id AND cantidad > 0), 0) AS libre
+         FROM productos p WHERE p.id = $1 AND p.activo FOR UPDATE`, [id]);
+    const libre = r.rows[0] ? Number(r.rows[0].libre) : 0;
+    if (libre > 0) {
+      await db.query(
+        `INSERT INTO lotes (producto_id, codigo, vencimiento, cantidad_inicial, cantidad) VALUES ($1, $2, $3, $4, $4)`,
+        [id, codigo || null, vence, r.rows[0].libre]);
+      hecho = true;
+    }
+  }, { usuarioId: admin.id, motivo: 'EDICION' });
+  if (!hecho) fallar('lote-nada');
+  revalidatePath(`/productos/${id}`);
+  revalidatePath('/vencimientos');
+  redirect(`/productos/${id}?lote=ok#lotes`);
+}
+
 /** No se borra (las ventas viejas lo necesitan), solo se oculta. */
 export async function desactivarProducto(form: FormData): Promise<void> {
   const admin = await requerirAdmin();

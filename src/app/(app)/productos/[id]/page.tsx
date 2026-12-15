@@ -6,7 +6,7 @@ import { listarCategorias, productoPorId } from '@/lib/productos';
 import { pesos, plural, stockLegible } from '@/lib/numeros';
 import { FormularioProducto } from '../FormularioProducto';
 import { valoresFormulario } from '../valores';
-import { desactivarProducto, entradaMercancia, type ErrorEntrada } from '../acciones';
+import { desactivarProducto, editarLote, entradaMercancia, fechaSinLote, type ErrorEntrada, type ErrorLote } from '../acciones';
 import { urlImagen } from '@/lib/imagenes';
 import { BotonConfirmar } from '@/components/BotonConfirmar';
 import { lotesDeProducto } from '@/lib/lotes';
@@ -26,6 +26,13 @@ const ERRORES_ENTRADA: Record<ErrorEntrada, string> = {
   fecha: 'No se sumó nada: la fecha de vencimiento no es válida. Elígela en el calendario.',
 };
 
+const ERRORES_LOTE: Record<ErrorLote, string> = {
+  'lote-fecha': 'No se guardó: la fecha de vencimiento no es válida. Elígela en el calendario.',
+  'lote-codigo': 'No se guardó: el lote es muy largo (máximo 60 caracteres).',
+  'lote-vacio': 'No se guardó: deja al menos la fecha de vencimiento o el número de lote.',
+  'lote-nada': 'No se guardó: ya no hay unidades sin fecha de vencimiento.',
+};
+
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | undefined>> };
 
 export default async function PaginaProducto({ params, searchParams }: Props) {
@@ -43,6 +50,8 @@ export default async function PaginaProducto({ params, searchParams }: Props) {
   const [lotes, ajustes] = await Promise.all([lotesDeProducto(p.id), leerAjustes()]);
   const hoy = hoyTienda();
   const limiteAviso = sumarDias(hoy, ajustes.dias_aviso_vencimiento);
+  const sinFecha = p.stock - lotes.reduce((t, l) => t + l.cantidad, 0);
+  const errorLote = sp.errorLote && sp.errorLote in ERRORES_LOTE ? ERRORES_LOTE[sp.errorLote as ErrorLote] : null;
   const datosDrogueria = [
     p.principioActivo && ['Principio activo', p.principioActivo],
     p.formaFarmaceutica && ['Forma farmacéutica', p.formaFarmaceutica],
@@ -138,7 +147,43 @@ export default async function PaginaProducto({ params, searchParams }: Props) {
         </div>
       </form>
 
-      {tablaLotes}
+      <div className="panel" id="lotes">
+        <h2>Lotes y vencimientos</h2>
+        {sp.lote === 'ok' && <p className="mensaje ok">Fecha de vencimiento guardada.</p>}
+        {errorLote && <p className="mensaje error" role="alert">{errorLote}</p>}
+        {lotes.length === 0 && sinFecha <= 0 && <p className="suave">No hay existencias, así que no hay fechas que poner.</p>}
+        {lotes.map((l) => {
+          const estado = !l.vencimiento ? null : l.vencimiento < hoy ? 'agotado' : l.vencimiento <= limiteAviso ? 'bajo' : null;
+          return (
+            <form key={l.id} action={editarLote} className="fila categoria-fila">
+              <input type="hidden" name="id" value={p.id} />
+              <input type="hidden" name="lote_id" value={l.id} />
+              <span style={{ flex: '1 1 140px' }}>
+                {stockLegible(l.cantidad, p.unidadMedida, p.unidadesPorCaja, p.nombreEmpaque)}{' '}
+                {estado && <span className={`etiqueta ${estado}`}>{estado === 'agotado' ? 'Vencido' : 'Por vencer'}</span>}
+              </span>
+              <input name="vencimiento" type="date" defaultValue={l.vencimiento ?? ''} min="2000-01-01" max="2100-12-31"
+                     aria-label="Fecha de vencimiento" style={{ flex: '0 1 11rem' }} />
+              <input name="codigo" defaultValue={l.codigo ?? ''} maxLength={60} placeholder="Lote" aria-label="Número de lote"
+                     autoComplete="off" style={{ flex: '0 1 8rem' }} />
+              <button type="submit" className="secundario chico">Guardar</button>
+            </form>
+          );
+        })}
+        {sinFecha > 0 && (
+          <form action={fechaSinLote} className="fila categoria-fila">
+            <input type="hidden" name="id" value={p.id} />
+            <span style={{ flex: '1 1 140px' }}>
+              {stockLegible(sinFecha, p.unidadMedida, p.unidadesPorCaja, p.nombreEmpaque)} <span className="suave">sin fecha</span>
+            </span>
+            <input name="vencimiento" type="date" min="2000-01-01" max="2100-12-31" required
+                   aria-label="Fecha de vencimiento" style={{ flex: '0 1 11rem' }} />
+            <input name="codigo" maxLength={60} placeholder="Lote" aria-label="Número de lote" autoComplete="off" style={{ flex: '0 1 8rem' }} />
+            <button type="submit" className="secundario chico">Guardar</button>
+          </form>
+        )}
+        <p className="ayuda">Cambia la fecha y pulsa «Guardar» en esa línea. Al vender se descuenta primero lo que vence antes.</p>
+      </div>
 
       <h2 style={{ marginTop: '1.5rem' }}>Editar datos</h2>
       <FormularioProducto inicial={valoresFormulario(p)} categorias={categorias} />

@@ -152,7 +152,7 @@ function escaparLike(w: string): string {
  * en cualquier orden y sin importar tildes ni mayúsculas: "500 acetaminofen" encuentra "Acetaminofén 500 mg".
  */
 export async function buscarProductos(opciones: {
-  texto?: string; categoriaId?: number | null; filtro?: FiltroStock; limite?: number;
+  texto?: string; categoriaId?: number | null; filtro?: FiltroStock; limite?: number; soloSinCategoria?: boolean;
 }): Promise<Producto[]> {
   const texto = (opciones.texto ?? '').trim();
   const params: unknown[] = [];
@@ -182,6 +182,7 @@ export async function buscarProductos(opciones: {
     params.push(opciones.categoriaId);
     condiciones.push(`p.categoria_id = $${params.length}`);
   }
+  if (opciones.soloSinCategoria) condiciones.push('p.categoria_id IS NULL');
   if (opciones.filtro === 'bajos') condiciones.push('p.stock <= p.umbral_stock_bajo');
   if (opciones.filtro === 'agotados') {
     condiciones.push(`(p.stock <= 0 OR (NOT p.vende_por_unidad AND p.stock < p.unidades_por_caja))`);
@@ -220,12 +221,21 @@ export async function contarAlertas(): Promise<{ bajos: number; agotados: number
   return f ?? { bajos: 0, agotados: 0 };
 }
 
-/** Productos activos que no tienen categoría (para asignarles una desde Categorías). */
-export async function productosSinCategoria(limite = 300): Promise<{ total: number; productos: { id: number; nombre: string }[] }> {
-  const [filas, total] = await Promise.all([
-    consulta<{ id: number; nombre: string }>(
-      `SELECT id, nombre FROM productos WHERE activo AND categoria_id IS NULL ORDER BY lower(nombre) LIMIT $1`, [limite]),
+/**
+ * Productos activos que no tienen categoría (para asignarles una desde Categorías).
+ * Con texto busca igual que en Productos (palabras en cualquier orden, sin tildes, o código exacto).
+ * Trae pocos a la vez para que la página no se ponga lenta en el celular.
+ */
+export async function productosSinCategoria(texto = '', limite = 50): Promise<{
+  total: number; hayMas: boolean; productos: { id: number; nombre: string; codigoBarras: string | null }[];
+}> {
+  const [lista, total] = await Promise.all([
+    buscarProductos({ texto, soloSinCategoria: true, limite: limite + 1 }),
     consulta<{ n: number }>('SELECT count(*)::int AS n FROM productos WHERE activo AND categoria_id IS NULL'),
   ]);
-  return { total: total[0]?.n ?? 0, productos: filas.map((f) => ({ id: Number(f.id), nombre: f.nombre })) };
+  return {
+    total: total[0]?.n ?? 0,
+    hayMas: lista.length > limite,
+    productos: lista.slice(0, limite).map((x) => ({ id: x.id, nombre: x.nombre, codigoBarras: x.codigoBarras ?? null })),
+  };
 }

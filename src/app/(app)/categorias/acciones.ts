@@ -46,7 +46,9 @@ export async function asignarCategorias(form: FormData) {
     const cat = Number(v);
     if (m && Number.isInteger(cat) && cat > 0) cambios.push([Number(m[1]), cat]);
   }
-  if (cambios.length === 0) volver('error=' + encodeURIComponent('Elige la categoría de al menos un producto.'));
+  const sc = String(form.get('sc') ?? '').trim().slice(0, 100);
+  const conBusqueda = sc ? '&sc=' + encodeURIComponent(sc) : '';
+  if (cambios.length === 0) volver('error=' + encodeURIComponent('Elige la categoría de al menos un producto.') + conBusqueda + '#sin-categoria');
   let hechos = 0;
   await transaccion(async (db) => {
     for (const [prod, cat] of cambios) {
@@ -59,5 +61,5 @@ export async function asignarCategorias(form: FormData) {
   }, { usuarioId: admin.id, motivo: 'EDICION' });
   revalidatePath('/categorias');
   revalidatePath('/productos');
-  volver('ok=' + encodeURIComponent(hechos === 1 ? 'Se le puso categoría a 1 producto.' : `Se le puso categoría a ${hechos} productos.`) + '#sin-categoria');
+  volver('ok=' + encodeURIComponent(hechos === 1 ? 'Se le puso categoría a 1 producto.' : `Se le puso categoría a ${hechos} productos.`) + conBusqueda + '#sin-categoria');
 }

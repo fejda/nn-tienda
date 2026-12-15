@@ -1,6 +1,6 @@
 'use server';
 
-import { nombreRepetido } from '@/lib/productos';
+import { nombreComparable, nombreRepetido } from '@/lib/productos';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { requerirAdmin } from '@/lib/auth';
@@ -30,7 +30,7 @@ type FilaProd = {
   principio_activo: string | null; vende_por_unidad: boolean; precio_caja: string | null; margen: string | null;
 };
 const aProductoCompra = (f: FilaProd): ProductoCompra => ({
-  id: Number(f.id), nombre: f.nombre, unidadMedida: f.unidad_medida, nombreEmpaque: f.nombre_empaque,
+  id: Number(f.id), nombre: f.nombre, codigoBarras: f.codigo_barras, unidadMedida: f.unidad_medida, nombreEmpaque: f.nombre_empaque,
   unidadesPorCaja: f.unidades_por_caja, stock: aMilesimas(f.stock), costoUnidad: aCentavos(f.costo_unidad),
   precioUnidad: f.precio_unidad === null ? null : aCentavos(f.precio_unidad),
   vendePorUnidad: f.vende_por_unidad, precioCaja: f.precio_caja === null ? null : aCentavos(f.precio_caja),
@@ -95,6 +95,7 @@ const esquema = z.object({
     precioEmpaque: z.number().int().min(0).max(DINERO_MAX),
     lote: z.string().trim().max(60),
     vencimiento: z.string().trim(),
+    nombreNuevo: z.string().trim().max(150, 'el nombre es muy largo (máximo 150 caracteres)').default(''),
     nuevo: z.object({
       nombre: z.string().trim().max(150),
       codigoBarras: z.string().trim().max(64),
@@ -157,6 +158,8 @@ export async function guardarCompra(datos: unknown): Promise<ResultadoCompra> {
           if (conEmpaque && nv.precioEmpaque <= 0) fallar(`escribe el precio de venta del ${nv.nombreEmpaque || 'empaque'} completo.`);
           if (g.enEmpaques && !conEmpaque) fallar('la cantidad está en empaques, pero el producto no tiene empaque: di cuántas unidades trae.');
           const codigo = nv.codigoBarras || null;
+          // El código de la factura suele ser el del distribuidor: el de barras se escanea o escribe a mano
+          if (!codigo) fallar('falta el código de barras del producto nuevo. Escanéalo o escríbelo; es obligatorio.');
           if (codigo && !/^[A-Za-z0-9._-]+$/.test(codigo)) fallar('el código de barras solo puede tener letras sin tilde, números, punto y guiones.');
           if (codigo) {
             const otro = await db.query<{ nombre: string }>(
@@ -179,10 +182,16 @@ export async function guardarCompra(datos: unknown): Promise<ResultadoCompra> {
           unidadMedida = 'UND';
         } else {
           if (!g.productoId) fallar('elige a qué producto del inventario corresponde, o márcalo como nuevo.');
-          const p = await db.query<{ id: number; unidades_por_caja: number | null; unidad_medida: string; vende_por_unidad: boolean }>(
-            'SELECT id, unidades_por_caja, unidad_medida, vende_por_unidad FROM productos WHERE id = $1 AND activo = TRUE FOR UPDATE', [g.productoId]);
+          const p = await db.query<{ id: number; nombre: string; unidades_por_caja: number | null; unidad_medida: string; vende_por_unidad: boolean }>(
+            'SELECT id, nombre, unidades_por_caja, unidad_medida, vende_por_unidad FROM productos WHERE id = $1 AND activo = TRUE FOR UPDATE', [g.productoId]);
           if (!p.rowCount) fallar('ese producto ya no existe en el inventario. Elige otro.');
           productoId = Number(p.rows[0].id);
+          // Nombre como viene en la factura (el código de barras del producto no se toca)
+          if (g.nombreNuevo && nombreComparable(g.nombreNuevo) !== nombreComparable(p.rows[0].nombre)) {
+            const otro = await nombreRepetido(g.nombreNuevo, productoId, db);
+            if (otro) fallar(`ya hay otro producto llamado "${otro}". Cambia el nombre nuevo o desmarca «Cambiarle el nombre».`);
+            await db.query('UPDATE productos SET nombre = $2, actualizado_en = now() WHERE id = $1', [productoId, g.nombreNuevo]);
+          }
           unidadesPorCaja = p.rows[0].unidades_por_caja;
           unidadMedida = p.rows[0].unidad_medida;
           if (g.enEmpaques && !unidadesPorCaja) fallar('ese producto no tiene empaque: escribe la cantidad en unidades.');

@@ -4,6 +4,8 @@ import type { FilaFactura, OrigenFactura } from '@/lib/facturas/tipos';
 export type ProductoCompra = {
   id: number;
   nombre: string;
+  /** Código de barras que ya tiene el producto (no se cambia desde la compra) */
+  codigoBarras: string | null;
   unidadMedida: 'UND' | 'KG' | 'LB' | 'L';
   nombreEmpaque: string;
   unidadesPorCaja: number | null;
@@ -44,6 +46,8 @@ export type RenglonCompra = {
   precioEmpaque: number;    // centavos (0 = no cambiar)
   lote: string;
   vencimiento: string;      // AAAA-MM-DD o ''
+  /** Producto que ya existe: nombre nuevo, como viene en la factura ('' = dejar el nombre) */
+  nombreNuevo: string;
   nuevo: {
     nombre: string;
     codigoBarras: string;

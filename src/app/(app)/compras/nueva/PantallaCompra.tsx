@@ -13,6 +13,7 @@ import { leerMargen, margenDe, pesosParaCampo, precioConGanancia, textoMargen } 
 import { nombreBonito } from '@/lib/nombres';
 import { pesos, plural, stockLegible } from '@/lib/numeros';
 import { leerTextoDeFotos } from './leerFoto';
+import { EscanerCodigo } from '@/components/EscanerCodigo';
 
 type Props = { margen: number; categorias: { id: number; nombre: string }[] };
 
@@ -40,6 +41,9 @@ type Renglon = {
   precioEmpaque: string;
   lote: string;
   vencimiento: string;
+  /** Producto que ya existe: ponerle el nombre como viene en la factura */
+  renombrar: boolean;
+  nombreFactura: string;
   nuevo: {
     nombre: string; codigo: string; vendePorUnidad: boolean; precioUnidad: string;
     tieneEmpaque: boolean; unidades: string; nombreEmpaque: string; precioEmpaque: string; categoriaId: string;
@@ -55,6 +59,8 @@ type Paso =
 const numero = (t: string) => (t.trim() === '' ? NaN : leerNumeroFlexible(t) ?? NaN);
 const aCentavosTxt = (t: string) => { const n = numero(t); return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : NaN; };
 const aMilesimasTxt = (t: string) => { const n = numero(t); return Number.isFinite(n) && n > 0 ? Math.round(n * 1000) : NaN; };
+/** Para comparar nombres: sin tildes, mayúsculas ni espacios de más. */
+const comparable = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 const sinDecimales = (n: number | null) => (n === null || !Number.isFinite(n) ? '' : String(Math.round(n * 100) / 100).replace('.', ','));
 
 let siguienteClave = 1;
@@ -165,9 +171,12 @@ export function PantallaCompra({ margen, categorias }: Props) {
       precioEmpaque: '',
       lote: f.lote ?? '',
       vencimiento: f.vencimiento ?? '',
+      renombrar: !!f.descripcion,
+      nombreFactura: f.descripcion ? nombreBonito(f.descripcion).slice(0, 150) : '',
       nuevo: {
         nombre: f.descripcion ? nombreBonito(f.descripcion).slice(0, 150) : '',
-        codigo: f.codigo && /^[A-Za-z0-9._-]+$/.test(f.codigo) ? f.codigo : '',
+        // El código de la factura suele ser el del distribuidor, no el de barras: se escanea aparte
+        codigo: '',
         vendePorUnidad: true,
         precioUnidad: sinDecimales(sugerido),
         tieneEmpaque: false,
@@ -257,6 +266,7 @@ export function PantallaCompra({ margen, categorias }: Props) {
       let nuevo: RenglonCompra['nuevo'] = null;
       if (r.accion === 'crear') {
         const n = r.nuevo;
+        if (!n.codigo.trim()) return fallo('falta el código de barras del producto nuevo. Escanéalo o escríbelo; es obligatorio.');
         const precioUnidad = n.vendePorUnidad ? aCentavosTxt(n.precioUnidad) : 0;
         if (n.vendePorUnidad && !(precioUnidad > 0)) return fallo('escribe el precio de venta por unidad del producto nuevo.');
         let unidadesPorEmpaque: number | null = null;
@@ -277,6 +287,8 @@ export function PantallaCompra({ margen, categorias }: Props) {
       } else if (!r.producto) {
         return fallo('elige a qué producto del inventario corresponde, o márcalo como producto nuevo.');
       }
+      const renombrar = r.accion === 'sumar' && !!r.producto && r.renombrar && r.nombreFactura.trim() !== ''
+        && comparable(r.nombreFactura) !== comparable(r.producto.nombre);
       const ganancia = leerMargen(r.ganancia);
       if (Number.isNaN(ganancia)) return fallo(`"${r.ganancia}" no es un % de ganancia válido. Escribe un número de 0 a 1000, por ejemplo 30.`);
       let precioUnidad = 0;
@@ -296,7 +308,8 @@ export function PantallaCompra({ margen, categorias }: Props) {
         enEmpaques: r.enEmpaques, cantidad, costo, actualizarCosto: r.actualizarCosto,
         ganancia: r.accion === 'crear' || r.actualizarPrecio ? ganancia : null,
         actualizarPrecio: r.accion === 'sumar' && r.actualizarPrecio, precioUnidad, precioEmpaque,
-        lote: r.lote.trim().slice(0, 60), vencimiento: r.vencimiento, nuevo,
+        lote: r.lote.trim().slice(0, 60), vencimiento: r.vencimiento,
+        nombreNuevo: renombrar ? r.nombreFactura.trim().slice(0, 150) : '', nuevo,
       });
     }
     if (lista.length === 0) { setError('No hay productos marcados para guardar.'); return; }
@@ -423,6 +436,7 @@ function RenglonEditable({ n, r, cambiar, quitar, categorias, margen, conError }
   categorias: { id: number; nombre: string }[]; margen: number; conError: boolean;
 }) {
   const [buscar, setBuscar] = useState(false);
+  const [escanear, setEscanear] = useState(false);
   const codigoRepetido = useCodigoRepetido(r.accion === 'crear' ? r.nuevo.codigo : '');
   const [texto, setTexto] = useState('');
   const [resultados, setResultados] = useState<ProductoCompra[]>([]);
@@ -503,6 +517,22 @@ function RenglonEditable({ n, r, cambiar, quitar, categorias, margen, conError }
               </select>
               {r.accion === 'crear' && <p style={{ margin: '.35rem 0 0' }}><span className="etiqueta ok">Producto nuevo: se guardará en el inventario</span></p>}
               {r.exacto && r.accion === 'sumar' && <p className="ayuda">Ya está en tu inventario (mismo código de barras).</p>}
+              {r.accion === 'sumar' && p && (
+                <p className="ayuda">Código de barras: <strong>{p.codigoBarras ?? 'sin código'}</strong> (se queda igual; el de la factura no se guarda).</p>
+              )}
+              {r.accion === 'sumar' && p && r.nombreFactura.trim() !== '' && comparable(r.nombreFactura) !== comparable(p.nombre) && (
+                <div style={{ marginTop: '.35rem' }}>
+                  <label className="check pequeno">
+                    <input type="checkbox" checked={r.renombrar} onChange={(e) => cambiar({ renombrar: e.target.checked })} />
+                    Cambiarle el nombre a como viene en la factura
+                  </label>
+                  {r.renombrar && (
+                    <input aria-label={`Nombre nuevo del renglón ${n}`} value={r.nombreFactura} maxLength={150}
+                           aria-invalid={conError} onChange={(e) => cambiar({ nombreFactura: e.target.value })} />
+                  )}
+                  {r.renombrar && <p className="ayuda">Hoy se llama «{p.nombre}».</p>}
+                </div>
+              )}
               {r.accion === 'sumar' && p && (
                 <p className="ayuda">
                   Hay {stockLegible(p.stock, p.unidadMedida, p.unidadesPorCaja, p.nombreEmpaque)}
@@ -594,10 +624,20 @@ function RenglonEditable({ n, r, cambiar, quitar, categorias, margen, conError }
                 <div><label htmlFor={`nom-${r.clave}`}>Nombre para vender</label>
                   <input id={`nom-${r.clave}`} value={r.nuevo.nombre} maxLength={150}
                          onChange={(e) => cambiar((x) => ({ nuevo: { ...x.nuevo, nombre: e.target.value } }))} /></div>
-                <div><label htmlFor={`cod-${r.clave}`}>Código de barras (opcional)</label>
-                  <input id={`cod-${r.clave}`} value={r.nuevo.codigo} maxLength={64} aria-invalid={!!codigoRepetido}
-                         onChange={(e) => cambiar((x) => ({ nuevo: { ...x.nuevo, codigo: e.target.value } }))} />
-                  {codigoRepetido && <p className="error-campo">{codigoRepetido} Elige ese producto en vez de crear uno nuevo.</p>}</div>
+                <div><label htmlFor={`cod-${r.clave}`}>Código de barras (obligatorio)</label>
+                  <div className="fila">
+                    <input id={`cod-${r.clave}`} value={r.nuevo.codigo} maxLength={64} autoComplete="off" placeholder="Escanéalo o escríbelo"
+                           aria-invalid={!!codigoRepetido || (conError && !r.nuevo.codigo.trim())} style={{ flex: 1 }}
+                           onChange={(e) => cambiar((x) => ({ nuevo: { ...x.nuevo, codigo: e.target.value } }))} />
+                    <button type="button" className="secundario" onClick={() => setEscanear(true)}>Cámara</button>
+                  </div>
+                  {escanear && (
+                    <EscanerCodigo alLeer={(c) => { cambiar((x) => ({ nuevo: { ...x.nuevo, codigo: c } })); setEscanear(false); }}
+                                   alCerrar={() => setEscanear(false)} />
+                  )}
+                  {codigoRepetido && <p className="error-campo">{codigoRepetido} Elige ese producto en vez de crear uno nuevo.</p>}
+                  {!codigoRepetido && conError && !r.nuevo.codigo.trim() && <p className="error-campo">Falta el código de barras: es obligatorio.</p>}
+                  {!r.nuevo.codigo.trim() && !conError && <p className="ayuda">El código de la factura suele ser del distribuidor: usa el del empaque.</p>}</div>
                 <div>
                   <label className="check">
                     <input type="checkbox" checked={r.nuevo.vendePorUnidad}

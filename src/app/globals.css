@@ -187,6 +187,7 @@ legend { font-weight: 650; padding: 0 .4rem; }
 .total-grande { display: flex; justify-content: space-between; align-items: baseline; font-size: 1.6rem; font-weight: 700; margin: .75rem 0; }
 .vueltas { display: flex; justify-content: space-between; font-size: 1.15rem; margin: .5rem 0 1rem; }
 .lector { margin-top: .75rem; border-radius: 10px; overflow: hidden; }
+.lector video { width: 100% !important; height: auto !important; display: block; }
 .pagos-rapidos { display: flex; gap: .4rem; flex-wrap: wrap; margin-top: .5rem; }
 
 /* ---------- Login ---------- */

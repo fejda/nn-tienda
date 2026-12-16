@@ -146,18 +146,16 @@ function escaparLike(w: string): string {
   return w.replace(/[\\%_]/g, (c) => '\\' + c);
 }
 
-/**
- * Busca por nombre o por código (de unidad o de empaque).
- * Cada palabra escrita tiene que aparecer en el nombre (o laboratorio, principio activo o SKU),
- * en cualquier orden y sin importar tildes ni mayúsculas: "500 acetaminofen" encuentra "Acetaminofén 500 mg".
- */
-export async function buscarProductos(opciones: {
-  texto?: string; categoriaId?: number | null; filtro?: FiltroStock; limite?: number; soloSinCategoria?: boolean;
-}): Promise<Producto[]> {
+type OpcionesBusqueda = {
+  texto?: string; categoriaId?: number | null; filtro?: FiltroStock; soloSinCategoria?: boolean;
+};
+
+/** Arma las condiciones de búsqueda (las usan la lista y el conteo, para que siempre coincidan). */
+function armarBusqueda(opciones: OpcionesBusqueda): { condiciones: string[]; params: unknown[]; orden: string; paramsConteo: unknown[] } {
   const texto = (opciones.texto ?? '').trim();
   const params: unknown[] = [];
   const condiciones = ['p.activo = TRUE'];
-  let orden = 'lower(p.nombre)';
+  let ordenPrefijo: { campo: string; valor: string } | null = null;
 
   if (texto) {
     const palabras = palabrasBusqueda(texto);
@@ -174,8 +172,7 @@ export async function buscarProductos(opciones: {
                       OR lower(p.sku) = lower(${exacto}))`);
     // Primero los que empiezan por la primera palabra escrita
     if (palabras.length) {
-      params.push(`${escaparLike(palabras[0])}%`);
-      orden = `(${campo} LIKE $${params.length}) DESC, lower(p.nombre)`;
+      ordenPrefijo = { campo, valor: `${escaparLike(palabras[0])}%` };
     }
   }
   if (opciones.categoriaId) {
@@ -187,14 +184,41 @@ export async function buscarProductos(opciones: {
   if (opciones.filtro === 'agotados') {
     condiciones.push(`(p.stock <= 0 OR (NOT p.vende_por_unidad AND p.stock < p.unidades_por_caja))`);
   }
-  params.push(Math.min(opciones.limite ?? 500, 1000));
+  // El parámetro del orden va al final: el conteo no lo usa
+  const paramsConteo = [...params];
+  let orden = 'lower(p.nombre)';
+  if (ordenPrefijo) {
+    params.push(ordenPrefijo.valor);
+    orden = `(${ordenPrefijo.campo} LIKE $${params.length}) DESC, lower(p.nombre)`;
+  }
+  return { condiciones, params, orden, paramsConteo };
+}
 
+/**
+ * Busca por nombre o por código (de unidad o de empaque).
+ * Cada palabra escrita tiene que aparecer en el nombre (o laboratorio, principio activo o SKU),
+ * en cualquier orden y sin importar tildes ni mayúsculas: "500 acetaminofen" encuentra "Acetaminofén 500 mg".
+ * Trae como máximo `limite` productos, saltando los primeros `desde` (para paginar).
+ */
+export async function buscarProductos(opciones: OpcionesBusqueda & { limite?: number; desde?: number }): Promise<Producto[]> {
+  const { condiciones, params, orden } = armarBusqueda(opciones);
+  params.push(Math.min(opciones.limite ?? 500, 1000));
+  const lim = `$${params.length}`;
+  params.push(Math.max(0, Math.floor(opciones.desde ?? 0)));
   const filas = await consulta<FilaProducto>(
     `${SELECT_PRODUCTO} WHERE ${condiciones.join(' AND ')}
-      ORDER BY ${orden} LIMIT $${params.length}`,
+      ORDER BY ${orden}, p.id LIMIT ${lim} OFFSET $${params.length}`,
     params,
   );
   return filas.map(aProducto);
+}
+
+/** Cuántos productos cumplen la búsqueda (el total real, sin tope). */
+export async function contarProductos(opciones: OpcionesBusqueda): Promise<number> {
+  const { condiciones, paramsConteo } = armarBusqueda(opciones);
+  const f = await unaFila<{ n: number }>(
+    `SELECT count(*)::int AS n FROM productos p WHERE ${condiciones.join(' AND ')}`, paramsConteo);
+  return f?.n ?? 0;
 }
 
 export async function productoPorId(id: number): Promise<Producto | null> {

@@ -1,13 +1,15 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { requerirUsuario } from '@/lib/auth';
-import { buscarProductos, estaAgotado, listarCategorias, stockBajo, type FiltroStock } from '@/lib/productos';
+import { buscarProductos, contarProductos, estaAgotado, listarCategorias, stockBajo, type FiltroStock } from '@/lib/productos';
 import { pesos, stockLegible } from '@/lib/numeros';
 import { BotonImprimir } from '@/components/BotonImprimir';
 import { Miniatura } from '@/components/Miniatura';
 import { BuscadorProductos } from './BuscadorProductos';
 
 export const metadata: Metadata = { title: 'Productos' };
+
+const POR_PAGINA = 100;
 
 type Props = { searchParams: Promise<Record<string, string | undefined>> };
 
@@ -17,10 +19,22 @@ export default async function PaginaProductos({ searchParams }: Props) {
   const texto = (sp.q ?? '').slice(0, 100);
   const categoriaId = Number(sp.categoria) || null;
   const filtro: FiltroStock = sp.filtro === 'bajos' || sp.filtro === 'agotados' ? sp.filtro : 'todos';
+  const total = await contarProductos({ texto, categoriaId, filtro });
+  const paginas = Math.max(1, Math.ceil(total / POR_PAGINA));
+  const pagina = Math.min(Math.max(1, Math.floor(Number(sp.pagina) || 1)), paginas);
   const [productos, categorias] = await Promise.all([
-    buscarProductos({ texto, categoriaId, filtro }),
+    buscarProductos({ texto, categoriaId, filtro, limite: POR_PAGINA, desde: (pagina - 1) * POR_PAGINA }),
     listarCategorias(),
   ]);
+  const enlacePagina = (n: number) => {
+    const q = new URLSearchParams();
+    if (texto) q.set('q', texto);
+    if (categoriaId) q.set('categoria', String(categoriaId));
+    if (filtro !== 'todos') q.set('filtro', filtro);
+    if (n > 1) q.set('pagina', String(n));
+    return q.size ? `/productos?${q}` : '/productos';
+  };
+  const primero = (pagina - 1) * POR_PAGINA + 1;
   const esAdmin = usuario.rol === 'ADMIN';
 
   return (
@@ -91,7 +105,17 @@ export default async function PaginaProductos({ searchParams }: Props) {
           </table>
         </div></div>
       )}
-      <p className="pequeno suave">{productos.length} producto(s)</p>
+      <p className="pequeno suave">
+        {total === 1 ? '1 producto' : `${total} productos`}
+        {paginas > 1 && ` · se muestran del ${primero} al ${primero + productos.length - 1}`}
+      </p>
+      {paginas > 1 && (
+        <nav className="fila no-imprimir" aria-label="Páginas">
+          {pagina > 1 && <Link href={enlacePagina(pagina - 1)} className="boton secundario chico">Anteriores</Link>}
+          <span className="pequeno">Página {pagina} de {paginas}</span>
+          {pagina < paginas && <Link href={enlacePagina(pagina + 1)} className="boton secundario chico">Siguientes</Link>}
+        </nav>
+      )}
     </>
   );
 }

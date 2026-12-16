@@ -359,3 +359,15 @@ END $$;
 DROP TRIGGER IF EXISTS trg_auditar_producto ON productos;
 CREATE TRIGGER trg_auditar_producto AFTER INSERT OR UPDATE ON productos
     FOR EACH ROW EXECUTE FUNCTION auditar_producto();
+
+-- ---------- Cambios de datos que se hacen una sola vez ----------
+CREATE TABLE IF NOT EXISTS migraciones_hechas (
+    nombre    VARCHAR(80) PRIMARY KEY,
+    hecha_en  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    detalle   TEXT
+);
+
+-- Solo informa (no cambia nada): cuántos productos hay, para verlo en el registro de cada publicación
+DO $$ BEGIN
+  RAISE NOTICE 'Productos activos en la base: %', (SELECT count(*) FROM productos WHERE activo);
+END $$;

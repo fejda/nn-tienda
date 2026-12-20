@@ -16,8 +16,12 @@ const nuevo = z.object({
 
 const volver = (msg: string) => redirect(`/usuarios?msg=${encodeURIComponent(msg)}`);
 
+/** Una cuenta de prueba no puede crear usuarios ni cambiar claves ni activar o desactivar cuentas. */
+const MENSAJE_DEMO = 'Con una cuenta de prueba no se pueden crear usuarios, cambiar claves ni activar o desactivar cuentas.';
+
 export async function crearUsuario(form: FormData): Promise<void> {
-  await requerirAdmin();
+  const admin = await requerirAdmin();
+  if (admin.esDemo) volver(MENSAJE_DEMO);
   const r = nuevo.safeParse(Object.fromEntries(form));
   if (!r.success) volver(r.error!.issues[0].message);
   const d = r.data!;
@@ -38,8 +42,9 @@ export async function crearUsuario(form: FormData): Promise<void> {
 
 /** Cambia la contraseña de otro usuario y cierra sus sesiones abiertas. */
 export async function restablecerClave(form: FormData): Promise<void> {
-  await requerirAdmin();
+  const admin = await requerirAdmin();
   const id = Number(form.get('id'));
+  if (admin.esDemo) volver(MENSAJE_DEMO);
   const clave = String(form.get('clave') ?? '');
   const malo = claveValida(clave);
   if (malo) volver(malo);
@@ -56,6 +61,7 @@ export async function cambiarActivo(form: FormData): Promise<void> {
   const admin = await requerirAdmin();
   const id = Number(form.get('id'));
   const activar = form.get('activar') === '1';
+  if (admin.esDemo) volver(MENSAJE_DEMO);
   if (id === admin.id && !activar) volver('No puedes desactivarte a ti mismo');
   const resultado = await transaccion(async (db) => {
     await db.query('LOCK TABLE usuarios IN SHARE ROW EXCLUSIVE MODE');

@@ -572,3 +572,10 @@ input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="
   .buscador-con-camara input, .buscador-con-camara button { min-height: 50px; }
   .buscador-con-camara button { font-size: 1rem; padding-inline: .9rem; }
 }
+.boton-escanear { font-weight: 700; }
+
+/* Ingreso: cuentas de prueba de la página de muestra */
+.usuarios-demo { margin-top: 1.25rem; padding-top: 1rem; border-top: 1px dashed var(--borde); font-size: .92rem; }
+.usuarios-demo h2 { font-size: 1rem; margin: 0 0 .5rem; }
+.usuarios-demo p { margin: .3rem 0; }
+.usuarios-demo code { background: var(--fondo); padding: .1rem .35rem; border-radius: 6px; font-size: .95em; user-select: all; }

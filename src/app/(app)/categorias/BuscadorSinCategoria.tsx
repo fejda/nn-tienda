@@ -30,9 +30,9 @@ export function BuscadorSinCategoria({ texto }: { texto: string }) {
         <input name="sc" type="search" value={q} onChange={(e) => setQ(e.target.value)}
           placeholder="Buscar sin categoría por nombre o código" aria-label="Buscar productos sin categoría"
           autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="search" />
-        <button type="button" className={camara ? '' : 'secundario'} onClick={() => setCamara((v) => !v)} aria-pressed={camara}
+        <button type="button" className={camara ? 'secundario' : 'boton-escanear'} onClick={() => setCamara((v) => !v)} aria-pressed={camara}
                 aria-label={camara ? 'Cerrar cámara' : 'Escanear código de barras con la cámara'}>
-          {camara ? 'Cerrar' : '📷 Escanear'}
+          {camara ? 'Cerrar cámara' : '📷 Escanear código'}
         </button>
       </div>
       {camara && (

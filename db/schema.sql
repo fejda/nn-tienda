@@ -360,6 +360,10 @@ DROP TRIGGER IF EXISTS trg_auditar_producto ON productos;
 CREATE TRIGGER trg_auditar_producto AFTER INSERT OR UPDATE ON productos
     FOR EACH ROW EXECUTE FUNCTION auditar_producto();
 
+-- Cuentas de prueba que se muestran en la pantalla de ingreso (página de muestra).
+-- No pueden cambiar su clave ni su usuario, ni tocar las cuentas de verdad.
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS es_demo BOOLEAN NOT NULL DEFAULT FALSE;
+
 -- ---------- Cambios de datos que se hacen una sola vez ----------
 CREATE TABLE IF NOT EXISTS migraciones_hechas (
     nombre    VARCHAR(80) PRIMARY KEY,

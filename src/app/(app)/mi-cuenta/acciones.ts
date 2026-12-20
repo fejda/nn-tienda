@@ -10,6 +10,7 @@ import { crearSesion } from '@/lib/sesion';
 /** Cambiar mi propia contraseña. Cierra las sesiones en otros equipos y deja abierta esta. */
 export async function cambiarMiClave(form: FormData): Promise<void> {
   const yo = await requerirUsuario();
+  if (yo.esDemo) redirect('/mi-cuenta?error=demo');
   const actual = String(form.get('actual') ?? '');
   const nueva = String(form.get('nueva') ?? '');
   const repetir = String(form.get('repetir') ?? '');
@@ -31,6 +32,7 @@ const FORMATO_USUARIO = /^[a-z0-9._-]{3,50}$/;
 /** Cambiar mi propio nombre de usuario. Pide la contraseña actual y queda en la auditoría. */
 export async function cambiarMiUsuario(form: FormData): Promise<void> {
   const yo = await requerirUsuario();
+  if (yo.esDemo) redirect('/mi-cuenta?error=demo');
   const nuevo = String(form.get('usuario') ?? '').trim().toLowerCase();
   const clave = String(form.get('claveUsuario') ?? '');
   const fila = await unaFila<{ password_hash: string; username: string }>(

@@ -5,6 +5,7 @@ import { cambiarMiClave, cambiarMiUsuario } from './acciones';
 export const metadata: Metadata = { title: 'Mi cuenta' };
 
 const ERRORES: Record<string, string> = {
+  demo: 'Esta es una cuenta de prueba: su usuario y su clave no se pueden cambiar.',
   actual: 'La contraseña actual no es correcta.',
   repetir: 'Las dos contraseñas nuevas no coinciden.',
   debil: 'La nueva contraseña debe tener al menos 8 caracteres, con letras y números.',

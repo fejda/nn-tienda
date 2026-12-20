@@ -11,6 +11,8 @@ export type Usuario = {
   username: string;
   nombre: string;
   rol: Rol;
+  /** Cuenta de prueba que se muestra en la pantalla de ingreso */
+  esDemo: boolean;
 };
 
 /**
@@ -23,13 +25,13 @@ export type Usuario = {
 export const usuarioActual = cache(async (): Promise<Usuario | null> => {
   const sesion = await leerSesion();
   if (!sesion) return null;
-  const fila = await unaFila<{ id: string; username: string; nombre_completo: string; rol: Rol }>(
-    `SELECT id, username, nombre_completo, rol FROM usuarios
+  const fila = await unaFila<{ id: string; username: string; nombre_completo: string; rol: Rol; es_demo: boolean }>(
+    `SELECT id, username, nombre_completo, rol, es_demo FROM usuarios
       WHERE id = $1 AND activo = TRUE AND sesion_version = $2`,
     [sesion.uid, sesion.ver],
   );
   if (!fila) return null;
-  return { id: Number(fila.id), username: fila.username, nombre: fila.nombre_completo, rol: fila.rol };
+  return { id: Number(fila.id), username: fila.username, nombre: fila.nombre_completo, rol: fila.rol, esDemo: fila.es_demo };
 });
 
 /** Para páginas y acciones que exigen haber iniciado sesión. */

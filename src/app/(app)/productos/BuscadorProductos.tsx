@@ -40,9 +40,9 @@ export function BuscadorProductos({ texto, categoriaId, filtro, categorias }: Pr
       <div className="buscador-con-camara">
         <input name="q" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar por nombre o código"
           aria-label="Buscar" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="search" />
-        <button type="button" className={camara ? '' : 'secundario'} onClick={() => setCamara((v) => !v)} aria-pressed={camara}
+        <button type="button" className={camara ? 'secundario' : 'boton-escanear'} onClick={() => setCamara((v) => !v)} aria-pressed={camara}
                 aria-label={camara ? 'Cerrar cámara' : 'Escanear código de barras con la cámara'}>
-          {camara ? 'Cerrar' : '📷 Escanear'}
+          {camara ? 'Cerrar cámara' : '📷 Escanear código'}
         </button>
       </div>
       {camara && (

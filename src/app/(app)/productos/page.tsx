@@ -55,9 +55,12 @@ export default async function PaginaProductos({ searchParams }: Props) {
         categorias={categorias.map((c) => ({ id: c.id, nombre: c.nombre }))} />
 
       {productos.length === 0 ? (
-        <p className="vacio panel">
-          {texto || categoriaId || filtro !== 'todos' ? 'No hay productos con esa búsqueda.' : 'Todavía no hay productos.'}
-        </p>
+        <div className="vacio panel">
+          <p>{texto || categoriaId || filtro !== 'todos' ? 'No hay productos con esa búsqueda.' : 'Todavía no hay productos.'}</p>
+          {esAdmin && /^[0-9]{6,14}$/.test(texto) && (
+            <Link href={`/productos/nuevo?codigo=${encodeURIComponent(texto)}`} className="boton">Crear producto con el código {texto}</Link>
+          )}
+        </div>
       ) : (
         <div className="tabla-marco"><div className="tabla-scroll">
           <table className="tabla responsiva">

@@ -15,7 +15,7 @@ Funciona en PC y en celular, y se publica gratis en **Vercel** con la base de da
 - **Inventario en cajas y sueltas**: muestra “3 cajas + 5 sueltas (41 und)” y se descuenta solo al vender por unidad o por caja.
 - **Aviso de pocas unidades** por producto. No se puede poner un aviso mayor a lo que hay en ese momento.
 - **Mensajes de error claros**: cada error dice qué campo falla y por qué (por ejemplo, “No alcanza Jabón Rey: la cuenta pide 3 und y solo hay 1 und”).
-- **Ventas** rápidas: búsqueda por nombre, lector de códigos USB o cámara del celular, efectivo con vueltas, transferencia (Nequi, Daviplata) o tarjeta.
+- **Ventas** rápidas: búsqueda por nombre, lector de códigos USB o cámara del celular. Solo se cobra en efectivo (con vueltas); las ventas viejas con otra forma de pago se conservan.
 - **Registro de cuentas** por fechas, con cada cuenta lista para **imprimir** o descargar en **PDF**.
 - **Cierre de caja** diario: compara el efectivo contado con el esperado y guarda el historial (también en PDF).
 - **Usuarios** con dos roles: administrador (todo) y cajero (vende y ve cuentas, sin costos ni ganancias).
@@ -78,3 +78,9 @@ Antes de subir cambios: `npm test` y `npm run typecheck`.
 5. Abre la dirección de la tienda: como aún no hay usuarios, te lleva a **Primer uso**, donde escribes el `CODIGO_PRIMER_USO` y creas tu administrador. Después esa página deja de funcionar.
 
 Nunca subas `.env.local` a GitHub: ya está en `.gitignore`.
+
+## Productos de prueba
+
+En la publicación de producción se cargan **una sola vez** unos 30 productos de prueba (scripts/cargar-prueba.mjs).
+Todos empiezan por "Prueba", igual que sus categorías, y sus códigos de barras empiezan por 299.
+No borra ni cambia nada que ya exista. En tu PC: `npm run prueba:cargar`.

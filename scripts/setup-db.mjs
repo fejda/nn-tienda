@@ -12,6 +12,7 @@ if (!url) {
 const local = /@(localhost|127\.0\.0\.1)[:/]/.test(url) || url.includes('host=/');
 const cliente = new pg.Client({ connectionString: url, ssl: local ? false : { rejectUnauthorized: true } });
 await cliente.connect();
+cliente.on('notice', (n) => { if (n.code === '00000') console.log(n.message); });
 const sql = await readFile(new URL('../db/schema.sql', import.meta.url), 'utf8');
 await cliente.query(sql);
 await cliente.end();

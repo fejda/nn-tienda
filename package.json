@@ -11,7 +11,8 @@
     "test": "node --test --experimental-strip-types --conditions=react-server tests/*.test.ts",
     "db:setup": "node --env-file-if-exists=.env.local scripts/setup-db.mjs",
     "crear-admin": "node --env-file-if-exists=.env.local scripts/crear-admin.mjs",
-    "catalogo:cargar": "node --env-file-if-exists=.env.local scripts/cargar-catalogo.mjs"
+    "catalogo:cargar": "node --env-file-if-exists=.env.local scripts/cargar-catalogo.mjs",
+    "prueba:cargar": "CARGAR_PRUEBA_LOCAL=1 node --env-file-if-exists=.env.local scripts/cargar-prueba.mjs"
   },
   "engines": {
     "node": ">=20.9"

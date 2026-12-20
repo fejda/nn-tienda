@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
+import { EscanerCodigo } from '@/components/EscanerCodigo';
 
 /** Buscador de productos sin categoría: muestra resultados mientras se escribe. */
 export function BuscadorSinCategoria({ texto }: { texto: string }) {
@@ -9,6 +10,7 @@ export function BuscadorSinCategoria({ texto }: { texto: string }) {
   const ruta = usePathname();
   const [q, setQ] = useState(texto);
   const [cargando, iniciar] = useTransition();
+  const [camara, setCamara] = useState(false);
   const primera = useRef(true);
 
   useEffect(() => {
@@ -24,9 +26,20 @@ export function BuscadorSinCategoria({ texto }: { texto: string }) {
 
   return (
     <form className="buscador" role="search" onSubmit={(e) => e.preventDefault()} aria-busy={cargando}>
-      <input name="sc" type="search" value={q} onChange={(e) => setQ(e.target.value)}
-        placeholder="Buscar sin categoría por nombre o código" aria-label="Buscar productos sin categoría"
-        autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+      <div className="buscador-con-camara">
+        <input name="sc" type="search" value={q} onChange={(e) => setQ(e.target.value)}
+          placeholder="Buscar sin categoría por nombre o código" aria-label="Buscar productos sin categoría"
+          autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="search" />
+        <button type="button" className={camara ? '' : 'secundario'} onClick={() => setCamara((v) => !v)} aria-pressed={camara}
+                aria-label={camara ? 'Cerrar cámara' : 'Escanear código de barras con la cámara'}>
+          {camara ? 'Cerrar' : '📷 Escanear'}
+        </button>
+      </div>
+      {camara && (
+        <div className="buscador-escaner">
+          <EscanerCodigo alLeer={(c) => { setCamara(false); setQ(c); }} alCerrar={() => setCamara(false)} />
+        </div>
+      )}
       {cargando && <span className="buscando" aria-live="polite">Buscando…</span>}
     </form>
   );

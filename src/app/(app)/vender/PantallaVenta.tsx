@@ -97,6 +97,7 @@ export function PantallaVenta({ reciboAutomatico = false, esAdmin = false, marge
   const [buscando, setBuscando] = useState(false);
   const [carrito, setCarrito] = useState<Linea[]>([]);
   const [ultima, setUltima] = useState<number | null>(null);
+  // Esta tienda solo recibe efectivo
   const [metodo, setMetodo] = useState<MetodoPago>('EFECTIVO');
   const [recibido, setRecibido] = useState('');
   const [comprobante, setComprobante] = useState<Comprobante>('TIRILLA');
@@ -380,8 +381,9 @@ export function PantallaVenta({ reciboAutomatico = false, esAdmin = false, marge
               enterKeyHint="search"
               autoComplete="off"
             />
-            <button type="button" className={camara ? '' : 'secundario'} onClick={() => setCamara((v) => !v)} aria-pressed={camara}>
-              {camara ? 'Cerrar cámara' : '📷 Cámara'}
+            <button type="button" className={camara ? '' : 'secundario'} onClick={() => setCamara((v) => !v)} aria-pressed={camara}
+                    aria-label={camara ? 'Cerrar cámara' : 'Escanear código de barras con la cámara'}>
+              {camara ? 'Cerrar cámara' : '📷 Escanear'}
             </button>
           </div>
           <p className="atajos solo-pc">F2 buscar · ↑↓ y Enter para elegir · F4 recibido · F9 cobrar</p>
@@ -526,15 +528,7 @@ export function PantallaVenta({ reciboAutomatico = false, esAdmin = false, marge
             {carrito.length > 0 && <span className="pequeno">{articulos.toLocaleString('es-CO')} {articulos === 1 ? 'artículo' : 'artículos'}</span>}
           </div>
 
-          <div className="segmentado" role="radiogroup" aria-label="Forma de pago">
-            {(['EFECTIVO', 'TRANSFERENCIA', 'TARJETA'] as MetodoPago[]).map((m) => (
-              <button key={m} type="button" role="radio" aria-checked={metodo === m} className={metodo === m ? 'activo' : ''}
-                      onClick={() => setMetodo(m)}>
-                {m === 'EFECTIVO' ? '💵 ' : m === 'TRANSFERENCIA' ? '📱 ' : '💳 '}{NOMBRE_METODO[m]}
-              </button>
-            ))}
-          </div>
-          {metodo === 'TRANSFERENCIA' && <p className="ayuda">Nequi, Daviplata o banco: confirma que llegó antes de cobrar.</p>}
+          <p className="pago-solo-efectivo">💵 Pago en efectivo</p>
 
           {metodo === 'EFECTIVO' && (
             <>

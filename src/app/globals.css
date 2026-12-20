@@ -558,3 +558,17 @@ input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="
   background: var(--peligro-claro);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--peligro) 18%, transparent);
 }
+
+/* Caja: la tienda solo recibe efectivo */
+.pago-solo-efectivo { margin: .25rem 0 .75rem; padding: .55rem .8rem; border-radius: 10px; background: var(--fondo); font-weight: 700; text-align: center; }
+
+/* Buscador de productos con botón de cámara (en el celular queda grande, junto a la caja de texto) */
+.buscador-con-camara { display: flex; gap: .5rem; flex: 2 1 260px; }
+.buscador-con-camara input { flex: 1; min-width: 0; }
+.buscador-con-camara button { white-space: nowrap; }
+.buscador-escaner { flex: 1 1 100%; }
+@media (max-width: 899px) {
+  .buscador-con-camara { flex-basis: 100%; }
+  .buscador-con-camara input, .buscador-con-camara button { min-height: 50px; }
+  .buscador-con-camara button { font-size: 1rem; padding-inline: .9rem; }
+}

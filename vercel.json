@@ -1,5 +1,5 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
-  "buildCommand": "node scripts/setup-db.mjs && node scripts/vaciar-datos.mjs && npm run build"
+  "buildCommand": "node scripts/setup-db.mjs && node scripts/vaciar-datos.mjs && node scripts/cargar-prueba.mjs && npm run build"
 }

@@ -57,7 +57,7 @@ const esquemaVenta = z.object({
     }))
     .min(1, 'La cuenta está vacía: agrega al menos un producto.')
     .max(200, 'La cuenta tiene más de 200 productos distintos. Divídela en dos ventas.'),
-  metodoPago: z.enum(['EFECTIVO', 'TRANSFERENCIA', 'TARJETA'], 'Elige la forma de pago.'),
+  metodoPago: z.enum(['EFECTIVO'], 'En esta tienda solo se recibe efectivo.'),
   montoPagado: z.number('Escribe cuánto te pagaron.').int().min(0, 'El dinero recibido no puede ser negativo.')
     .max(99_999_999_999, 'El dinero recibido es demasiado alto. Revisa que no sobren ceros.'), // centavos
   cliente: z.string().trim().max(120, 'El nombre del cliente es muy largo (máximo 120 caracteres).'),

@@ -36,6 +36,9 @@ export async function crearPrimerAdmin(_previo: EstadoPrimerUso, form: FormData)
   const r = esquema.safeParse(Object.fromEntries(form));
   if (!r.success) return { error: r.error.issues[0].message };
   const d = r.data;
+  if ((process.env.CODIGO_PRIMER_USO ?? '').length < 16) {
+    return { error: 'Falta poner CODIGO_PRIMER_USO en Vercel (Settings → Environment Variables), con 16 caracteres o más, y volver a publicar.' };
+  }
   if (!codigoCorrecto(d.codigo)) return { error: 'El código de primer uso no es correcto.' };
   const malo = claveValida(d.clave);
   if (malo) return { error: malo };

@@ -117,10 +117,18 @@ export function FormularioProducto({ inicial, categorias }: Props) {
     return costo * 100;
   }
   const unidadesEmpaque = () => { const u = aNumero(campo('unidadesPorCaja')?.value ?? ''); return Number.isInteger(u) && u >= 2 ? u : NaN; };
-  function recalcularPrecios() {
+  /**
+   * Costo + % -> precio. Con 0 % (sin ganancia definida) cambiar el costo no reescribe el precio:
+   * se recalcula el % según el precio escrito. Solo si se escribe el % a mano se cambia el precio.
+   */
+  function recalcularPrecios(desdeGanancia = false) {
     const m = leerMargen(campo('margen')?.value ?? '');
     const cu = costoPorUnidad();
     if (m === null || Number.isNaN(m) || !Number.isFinite(cu)) return;
+    if (m === 0 && !desdeGanancia) {
+      ajustarMargen(aNumero(campo('precioUnidad')?.value ?? '') > 0 ? 'unidad' : 'empaque');
+      return;
+    }
     const pu = campo('precioUnidad');
     if (pu) pu.value = pesosParaCampo(precioConGanancia(Math.round(cu), m));
     const pc = campo('precioCaja');
@@ -307,7 +315,7 @@ export function FormularioProducto({ inicial, categorias }: Props) {
             <div>
               <label htmlFor="unidadesPorCaja">Unidades por {empaque || 'empaque'}</label>
               <input id="unidadesPorCaja" name="unidadesPorCaja" inputMode="numeric" defaultValue={v('unidadesPorCaja')} placeholder="Ej.: 10"
-                     onChange={recalcularPrecios} {...marca('unidadesPorCaja')} />
+                     onChange={() => recalcularPrecios()} {...marca('unidadesPorCaja')} />
               {err('unidadesPorCaja') && <p className="error-campo">{err('unidadesPorCaja')}</p>}
             </div>
             <div style={{ gridColumn: '1 / -1' }}>
@@ -336,12 +344,12 @@ export function FormularioProducto({ inicial, categorias }: Props) {
           <div>
             <label htmlFor="costo">Lo que te cuesta</label>
             <input id="costo" name="costo" inputMode="decimal" defaultValue={v('costo')} placeholder="0"
-                   onChange={recalcularPrecios} {...marca('costo')} />
+                   onChange={() => recalcularPrecios()} {...marca('costo')} />
             {err('costo') && <p className="error-campo">{err('costo')}</p>}
           </div>
           <div>
             <label htmlFor="costoEs">Ese costo es por</label>
-            <select id="costoEs" name="costoEs" defaultValue={conEmpaque ? v('costoEs') || 'unidad' : 'unidad'} onChange={recalcularPrecios}>
+            <select id="costoEs" name="costoEs" defaultValue={conEmpaque ? v('costoEs') || 'unidad' : 'unidad'} onChange={() => recalcularPrecios()}>
               <option value="unidad">{nombreUnidad[0].toUpperCase() + nombreUnidad.slice(1)}</option>
               {conEmpaque && <option value="empaque">{Empaque} completo</option>}
             </select>
@@ -349,7 +357,7 @@ export function FormularioProducto({ inicial, categorias }: Props) {
           <div>
             <label htmlFor="margen">Ganancia (%)</label>
             <input id="margen" name="margen" inputMode="decimal" defaultValue={v('margen')} placeholder="Ej.: 30"
-                   onChange={recalcularPrecios} {...marca('margen')} />
+                   onChange={() => recalcularPrecios(true)} {...marca('margen')} />
             {err('margen') && <p className="error-campo">{err('margen')}</p>}
           </div>
         </div>

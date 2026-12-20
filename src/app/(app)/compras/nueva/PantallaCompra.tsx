@@ -84,7 +84,7 @@ function costoUnidadDe(x: Renglon, costoTxt = x.costo): number {
  * Vuelve a calcular el precio de venta con el costo y el % de ganancia.
  * Si la ganancia no es fija (producto sin % guardado y sin tocar), lo que se ajusta es el % según el precio actual.
  */
-function recalcular(x: Renglon): Partial<Renglon> {
+function recalcular(x: Renglon, desdeGanancia = false): Partial<Renglon> {
   const cu = costoUnidadDe(x);
   const u = unidadesDelEmpaque(x);
   const m = leerMargen(x.ganancia);
@@ -96,6 +96,15 @@ function recalcular(x: Renglon): Partial<Renglon> {
     return { ganancia: textoMargen(derivado) };
   }
   if (m === null || Number.isNaN(m) || !Number.isFinite(cu)) return {};
+  // Con 0 % (sin ganancia definida) el costo no reescribe precios: el % se saca del precio escrito
+  if (m === 0 && !desdeGanancia) {
+    if (x.accion !== 'crear') return {};
+    const u0 = unidadesDelEmpaque(x);
+    const precio = x.nuevo.vendePorUnidad ? aCentavosTxt(x.nuevo.precioUnidad) : aCentavosTxt(x.nuevo.precioEmpaque);
+    const base = x.nuevo.vendePorUnidad ? cu : u0 ? cu * u0 : NaN;
+    const r = Number.isFinite(base) && Number.isFinite(precio) ? margenDe(base, precio) : null;
+    return r !== null && !Number.isNaN(r) ? { ganancia: textoMargen(Math.max(0, r)) } : {};
+  }
   const pu = pesosParaCampo(precioConGanancia(Math.round(cu), m));
   const pe = u ? pesosParaCampo(precioConGanancia(Math.round(cu * u), m)) : '';
   if (x.accion === 'crear') {
@@ -123,7 +132,7 @@ function recalcularForzado(x: Renglon): Partial<Renglon> {
 function ventaDeProducto(x: Renglon, p: ProductoCompra, enEmpaques: boolean): Partial<Renglon> {
   const base: Renglon = {
     ...x, accion: 'sumar', producto: p, enEmpaques,
-    ganancia: textoMargen(p.margen), gananciaFija: p.margen !== null, actualizarPrecio: false,
+    ganancia: textoMargen(p.margen), gananciaFija: p.margen !== null && p.margen > 0, actualizarPrecio: false,
     precioUnidad: pesosParaCampo(p.precioUnidad), precioEmpaque: pesosParaCampo(p.precioCaja),
   };
   return { ...base, ...recalcular(base) };
@@ -151,7 +160,7 @@ export function PantallaCompra({ margen, categorias }: Props) {
     const producto = r.producto ?? null;
     const enEmpaques = !!(r.porEmpaque && producto?.unidadesPorCaja);
     const costoPesos = f.costoUnitario ?? (f.total !== null && f.cantidad ? f.total / f.cantidad : null);
-    const sugerido = costoPesos ? precioConGanancia(Math.round(costoPesos * 100), margen) / 100 : null;
+    const sugerido = costoPesos && margen > 0 ? precioConGanancia(Math.round(costoPesos * 100), margen) / 100 : null;
     const renglon: Renglon = {
       clave: siguienteClave++,
       incluir: true,
@@ -474,7 +483,10 @@ function RenglonEditable({ n, r, cambiar, quitar, categorias, margen, conError }
   // El costo, el % de ganancia y el precio de venta van juntos: cambiar uno recalcula los otros
   const conRecalculo = (c: (x: Renglon) => Partial<Renglon>) => cambiar((x) => { const y = { ...x, ...c(x) }; return { ...c(x), ...recalcular(y) }; });
   const cambiarCosto = (t: string) => conRecalculo(() => ({ costo: t }));
-  const cambiarGanancia = (t: string) => conRecalculo(() => ({ ganancia: t, gananciaFija: true }));
+  const cambiarGanancia = (t: string) => cambiar((x) => {
+    const c = { ganancia: t, gananciaFija: true };
+    return { ...c, ...recalcular({ ...x, ...c }, true) };
+  });
   /** Precio escrito a mano: se ajusta el % de ganancia para que cuadre. */
   function cambiarPrecio(cual: 'unidad' | 'empaque', t: string) {
     cambiar((x) => {

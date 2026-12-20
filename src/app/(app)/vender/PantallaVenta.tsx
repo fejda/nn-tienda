@@ -742,10 +742,17 @@ function NuevoRapido({ texto, margenSugerido, alCancelar, alGuardar }: {
   }, [esCodigo, buscandoCatalogo, fotoCatalogo, nombre, texto]);
 
   // Costo + % -> precio; precio a mano -> %
-  function conCosto(c: string, m: string) {
+  function conCosto(c: string, m: string, desdeGanancia = false) {
     const cu = leerPesos(c);
     const g = leerMargen(m);
-    if (cu > 0 && g !== null && !Number.isNaN(g)) setPrecio(pesosParaCampo(precioConGanancia(cu, g)));
+    if (!(cu > 0) || g === null || Number.isNaN(g)) return;
+    // Con 0 % el costo no pone el precio: se recalcula el % con el precio que ya esté escrito
+    if (g === 0 && !desdeGanancia) {
+      const r = margenDe(cu, leerPesos(precio));
+      if (r !== null && !Number.isNaN(r)) setMargen(textoMargen(Math.max(0, r)));
+      return;
+    }
+    setPrecio(pesosParaCampo(precioConGanancia(cu, g)));
   }
   function conPrecio(t: string) {
     setPrecio(t);
@@ -799,7 +806,7 @@ function NuevoRapido({ texto, margenSugerido, alCancelar, alGuardar }: {
         <div>
           <label htmlFor="rap-margen">Ganancia (%)</label>
           <input id="rap-margen" name="margen" inputMode="decimal" value={margen}
-                 onChange={(e) => { setMargen(e.target.value); conCosto(costo, e.target.value); }} aria-invalid={!!err('margen')} />
+                 onChange={(e) => { setMargen(e.target.value); conCosto(costo, e.target.value, true); }} aria-invalid={!!err('margen')} />
           {err('margen') && <p className="error-campo">{err('margen')}</p>}
         </div>
         <div style={{ gridColumn: '1 / -1' }}>
